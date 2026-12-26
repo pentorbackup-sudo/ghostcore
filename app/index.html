@@ -292,6 +292,60 @@
   .scan-badge.unknown,.scan-badge.unmeasured,.scan-badge.error{color:var(--muted)}
   .scan-note{font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:12px}
   .scan-actions{display:flex;align-items:center;gap:10px}
+  .scan-progress{margin-top:14px}
+  .scan-progress-row{display:flex;justify-content:space-between;gap:12px;font-size:11.5px;color:var(--muted);margin-bottom:7px}
+  .scan-progress-row b{color:var(--accent);font-family:"Geist Mono",monospace}
+  .scan-progress-bar{height:5px;border-radius:999px;background:#211b31;overflow:hidden}
+  .scan-progress-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--primary),var(--accent));transition:width .35s ease}
+  .issue-list{display:flex;flex-direction:column}
+  .issue-entry{display:grid;grid-template-columns:8px 1fr;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .issue-entry:last-child{border-bottom:0}
+  .issue-dot{width:7px;height:7px;border-radius:50%;margin-top:5px;background:var(--muted)}
+  .issue-entry.critical .issue-dot{background:#fb7185;box-shadow:0 0 8px rgba(251,113,133,.45)}
+  .issue-entry.high .issue-dot{background:#f59e0b}
+  .issue-entry.medium .issue-dot{background:#c4b5fd}
+  .issue-entry b{font-size:12.5px;font-weight:500}
+  .issue-entry small{display:block;color:var(--muted);font-size:11.5px;line-height:1.45;margin-top:3px}
+  .issue-entry em{display:block;color:var(--text);font-size:11px;font-style:normal;margin-top:5px}
+
+  /* Game library */
+  .library-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:18px;flex-wrap:wrap}
+  .library-toolbar .select{height:36px;padding:0 11px;border:1px solid var(--line);border-radius:9px;background:var(--panel-2);color:var(--text);font-size:12px}
+  .game-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+  .game-card{overflow:hidden;display:flex;flex-direction:column;min-height:236px}
+  .game-cover{height:118px;display:grid;place-items:center;background:radial-gradient(circle at 50% 0%,rgba(139,92,246,.23),transparent 72%),#100d19;border-bottom:1px solid var(--line);overflow:hidden}
+  .game-cover img{width:100%;height:100%;object-fit:cover}
+  .game-cover svg{width:42px;height:42px;color:var(--accent);opacity:.8}
+  .game-card-body{padding:14px 15px 15px;display:flex;flex:1;flex-direction:column}
+  .game-card-title{display:flex;align-items:flex-start;gap:10px;min-width:0}
+  .game-card-title>div{min-width:0;flex:1}
+  .game-card-title h3{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .game-card-title small{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+  .game-status{font-size:10px;color:#a7f3d0;border:1px solid rgba(167,243,208,.22);padding:3px 7px;border-radius:999px;white-space:nowrap}
+  .game-status.missing{color:#fca5a5;border-color:rgba(252,165,165,.25)}
+  .game-card-actions{display:flex;gap:8px;margin-top:auto;padding-top:14px}
+  .game-card-actions .btn{flex:1;justify-content:center}
+  .game-empty{grid-column:1/-1;padding:38px;text-align:center}
+  .game-empty i{width:38px;height:38px;color:var(--accent);margin-bottom:12px}
+  .game-empty h3{font-size:16px;margin-bottom:6px}
+  .game-empty p{max-width:520px;margin:0 auto;color:var(--muted);font-size:12.5px;line-height:1.55}
+  .modal-backdrop{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(4,3,8,.78);backdrop-filter:blur(8px)}
+  .modal-backdrop.open{display:flex}
+  .game-modal{width:min(680px,100%);max-height:90vh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:24px;background:var(--panel-2);box-shadow:0 24px 70px rgba(0,0,0,.6)}
+  .game-modal-head{display:flex;align-items:flex-start;gap:14px;margin-bottom:18px}
+  .game-modal-head>div{flex:1}
+  .game-modal h2{font-size:19px;margin:0 0 5px}
+  .game-modal-head p,.game-help{color:var(--muted);font-size:12px;line-height:1.5}
+  .game-option{display:flex;align-items:flex-start;gap:11px;padding:13px 0;border-top:1px solid var(--line)}
+  .game-option input{margin-top:3px;accent-color:var(--primary)}
+  .game-option b{display:block;font-size:13px;font-weight:500}
+  .game-option small{display:block;color:var(--muted);font-size:11.5px;line-height:1.45;margin-top:3px}
+  .game-setting-select{margin:8px 0 2px 26px;height:34px;padding:0 9px;background:#0b0911;color:var(--text);border:1px solid var(--line);border-radius:8px}
+  .background-picker{padding:12px;border:1px solid var(--line);border-radius:10px;margin:8px 0 0 26px;max-height:150px;overflow:auto}
+  .background-option{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12px;color:var(--text)}
+  .background-option input{accent-color:var(--primary)}
+  .modal-actions{display:flex;align-items:center;gap:8px;margin-top:18px}
+  .modal-actions .spacer{flex:1}
 
   /* Tweak pages */
   .stat-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
@@ -440,12 +494,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Initialisiere Kernel-Module…</span><b id="sp-pct">0%</b></div>
   </div>
-  <div class="sp-foot mono">v4.2.2 · PREMIUM BUILD</div>
+  <div class="sp-foot mono">v4.2.3 · PREMIUM BUILD</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.2.2</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.2.3</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -565,10 +619,14 @@
 </div>
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
+<div class="modal-backdrop" id="game-modal-backdrop" role="presentation">
+  <section class="game-modal" id="game-modal" role="dialog" aria-modal="true" aria-labelledby="game-modal-title"></section>
+</div>
 
 <script>
 const state = { user:"", discordUsername:"", discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle" };
-const systemScan = { status:"idle", result:null, error:null, promise:null };
+const systemScan = { status:"idle", result:null, error:null, promise:null, progress:0, progressLabel:"Systemdaten werden vorbereitet" };
+const gameLibrary = { status:"idle", games:[], error:"", sort:"name", launcher:"Alle", search:"", selectedGame:null, backgroundOptions:[] };
 let authPending = false;
 let authCancelled = false;
 
@@ -576,6 +634,7 @@ const T = (i,n,d,risk,gain,on=false)=>({i,n,d,risk,gain,on});
 
 const NAV = [
   { group:"Übersicht", items:[ {id:"dashboard", label:"Dashboard", icon:"layout-dashboard"} ]},
+  { group:"Spiele", items:[ {id:"library", label:"Spielebibliothek", icon:"library"} ]},
   { group:"Optimierung", items:[
     {id:"performance", label:"Performance", icon:"gauge"},
     {id:"gaming", label:"Gaming", icon:"gamepad-2"},
@@ -801,7 +860,7 @@ $("#snd-toggle").onclick=()=>{
 })();
 
 function run(){
-  const msgs=[[0,"Initialisiere Kernel-Module…"],[22,"Lade Tweak-Datenbank…"],[45,"Prüfe Systemintegrität…"],[68,"Starte Ghost Engine…"],[86,"Synchronisiere Profile…"],[100,"Bereit"]];
+  const msgs=[[0,"Starte lokalen Systemscan…"],[22,"Lese Hardware und Windows-Daten…"],[45,"Prüfe Arbeitsspeicher und Laufwerk…"],[68,"Untersuche Registry und Dienste…"],[86,"Bereite Probleme und Vorschläge vor…"],[100,"Scan bereitet Ergebnisse vor…"]];
   const ring=$("#sp-ring"), bar=$("#sp-bar"), pct=$("#sp-pct"), txt=$("#sp-text");
   let p=0, lastMsg="";
   const tick=setInterval(()=>{
@@ -920,6 +979,7 @@ async function restoreDiscordProfile(){
 
 /* ---------- Nav ---------- */
 function activeCount(id){
+  if(id==="library") return gameLibrary.games.length?String(gameLibrary.games.length):"";
   const checked=systemScan.result?.checks.filter(check=>check.key.startsWith(`${id}:`))||[];
   return checked.length?`${checked.filter(check=>check.status==="applied").length}/${checked.length}`:"";
 }
@@ -938,11 +998,180 @@ function go(id){
   renderNav();
   const c=$("#content"); c.scrollTop=0;
   if(id==="dashboard") c.innerHTML=dashboard();
+  else if(id==="library") c.innerHTML=gameLibraryPage();
   else if(id==="cleaner") c.innerHTML=cleaner();
   else if(id==="settings") c.innerHTML=settings();
   else c.innerHTML=tweakPage(id);
+  $("#search").placeholder=id==="library"?"Spiele durchsuchen…":"Tweaks durchsuchen…";
   updateProfileDisplay();
   icons(); bind(id);
+  if(id==="library"&&gameLibrary.status==="idle") loadGameLibrary();
+}
+
+function gameLibraryPage(){
+  if(gameLibrary.status==="loading") return `<div class="page"><div class="page-head"><div><div class="crumb">Spiele</div><h2>Spielebibliothek</h2><p>Lokale Installationen werden über Launcher-Manifeste und Startmenü-Verknüpfungen erkannt.</p></div></div><div class="card game-empty"><i data-lucide="loader-circle"></i><h3>Bibliothek wird eingelesen</h3><p>Es werden keine WindowsApps-Ordner oder gesamten Laufwerke durchsucht.</p></div></div>`;
+  if(gameLibrary.status==="error") return `<div class="page"><div class="page-head"><div><div class="crumb">Spiele</div><h2>Spielebibliothek</h2><p>Die lokale Bibliothek konnte nicht geladen werden.</p></div><button class="btn btn-primary btn-sm" id="games-retry">Erneut versuchen</button></div><div class="card game-empty"><i data-lucide="triangle-alert"></i><h3>Fehler beim Laden</h3><p>${escapeHtml(gameLibrary.error)}</p></div></div>`;
+  const launchers=["Alle",...new Set(gameLibrary.games.map(game=>game.launcher).filter(Boolean))];
+  const search=(gameLibrary.search||"").toLowerCase();
+  let games=gameLibrary.games.filter(game=>{
+    if(gameLibrary.launcher!=="Alle"&&game.launcher!==gameLibrary.launcher) return false;
+    return `${game.name} ${game.launcher}`.toLowerCase().includes(search);
+  });
+  games.sort((a,b)=>gameLibrary.sort==="launcher"
+    ? a.launcher.localeCompare(b.launcher)||a.name.localeCompare(b.name)
+    : a.name.localeCompare(b.name));
+  const cards=games.length?games.map(game=>`
+    <article class="card game-card">
+      <div class="game-cover">${game.iconData?`<img src="${escapeHtml(game.iconData)}" alt="" loading="lazy">`:`<i data-lucide="gamepad-2"></i>`}</div>
+      <div class="game-card-body">
+        <div class="game-card-title"><div><h3 title="${escapeHtml(game.name)}">${escapeHtml(game.name)}</h3><small>${escapeHtml(game.launcher)}</small></div><span class="game-status ${game.status==="missing"?"missing":""}">${game.status==="missing"?"Nicht gefunden":"Installiert"}</span></div>
+        <div class="game-card-actions">
+          <button class="btn btn-primary btn-sm" data-game-play="${escapeHtml(game.id)}" ${game.status==="missing"?"disabled":""}><i data-lucide="play"></i>${game.status==="missing"?"Nicht gefunden":"Spielen"}</button>
+          <button class="btn btn-ghost btn-sm" data-game-settings="${escapeHtml(game.id)}" aria-label="Einstellungen für ${escapeHtml(game.name)}"><i data-lucide="sliders-horizontal"></i></button>
+        </div>
+      </div>
+    </article>`).join(""):`<div class="card game-empty"><i data-lucide="library"></i><h3>${search?"Keine passenden Spiele":"Noch keine Spiele gefunden"}</h3><p>${search?"Ändere den Suchbegriff oder den Launcher-Filter.":"Ghost Core prüft bekannte Launcher-Manifeste und Startmenü-Verknüpfungen. Füge ein nicht erkanntes Spiel manuell über eine EXE oder Verknüpfung hinzu."}</p></div>`;
+  return `<div class="page">
+    <div class="page-head"><div><div class="crumb">Spiele</div><h2>Spielebibliothek</h2><p>${gameLibrary.games.length} lokale Spiele · Pfade bleiben auf diesem Gerät</p></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="games-refresh"><i data-lucide="rotate-cw"></i>Erkennen</button><button class="btn btn-primary btn-sm" id="games-add"><i data-lucide="plus"></i>Spiel hinzufügen</button></div></div>
+    <div class="library-toolbar"><span class="tag">Launcher</span><select class="select" id="games-launcher">${launchers.map(name=>`<option value="${escapeHtml(name)}" ${name===gameLibrary.launcher?"selected":""}>${escapeHtml(name)}</option>`).join("")}</select><span class="tag">Sortieren</span><select class="select" id="games-sort"><option value="name" ${gameLibrary.sort==="name"?"selected":""}>Name</option><option value="launcher" ${gameLibrary.sort==="launcher"?"selected":""}>Launcher</option></select></div>
+    <div class="game-grid">${cards}</div>
+    <p class="scan-note">Automatische Erkennung ist launcherabhängig und nicht vollständig. Spiele aus WindowsApps werden nicht durchsucht. Spielkarten und Einstellungen werden nur lokal gespeichert.</p>
+  </div>`;
+}
+function renderGameLibrary(){
+  if(state.page!=="library") return;
+  const content=$("#content"), scrollTop=content.scrollTop;
+  content.innerHTML=gameLibraryPage();
+  content.scrollTop=scrollTop;
+  icons(); bind("library");
+}
+async function loadGameLibrary(){
+  gameLibrary.status="loading"; gameLibrary.error=""; renderGameLibrary();
+  try{
+    gameLibrary.games=await window.ghostGames.list();
+    gameLibrary.status="ready";
+  }catch(error){
+    gameLibrary.status="error";
+    gameLibrary.error=error.message||"Unbekannter Fehler beim Erkennen der Spiele.";
+  }
+  renderNav(); renderGameLibrary();
+}
+async function addLibraryGame(){
+  try{
+    const games=await window.ghostGames.add();
+    if(games){gameLibrary.games=games;gameLibrary.status="ready";toast("Spiel wurde lokal zur Bibliothek hinzugefügt","gamepad-2");}
+    renderGameLibrary(); renderNav();
+  }catch(error){toast(error.message||"Das Spiel konnte nicht hinzugefügt werden","triangle-alert");}
+}
+async function launchLibraryGame(gameId){
+  const game=gameLibrary.games.find(entry=>entry.id===gameId);
+  if(!game) return toast("Das Spiel ist nicht mehr in der Bibliothek","triangle-alert");
+  try{
+    const result=await window.ghostGames.launch(gameId);
+    if(result.canceled) return;
+    if(result.priorityApplied) toast(`${game.name}: Priorität „Über Normal“ gesetzt`,"zap");
+    else if(game.settings?.priorityEnabled&&result.mode!=="direct") toast("Launcher gestartet; Priorität wurde nicht auf den Launcher übertragen","info");
+    else toast(`${game.name} wurde gestartet`,"play");
+  }catch(error){toast(error.message||"Das Spiel konnte nicht gestartet werden","triangle-alert");}
+}
+function closeGameModal(){ $("#game-modal-backdrop").classList.remove("open"); gameLibrary.selectedGame=null; }
+async function openGameSettings(gameId){
+  try{
+    const detail=await window.ghostGames.getSettings(gameId);
+    gameLibrary.selectedGame=detail;
+    try{
+      gameLibrary.backgroundOptions=await window.ghostGames.getBackgroundOptions();
+      renderGameSettingsModal();
+    }catch(error){
+      gameLibrary.backgroundOptions=[];
+      renderGameSettingsModal(`Hintergrundprogramme konnten nicht eingelesen werden: ${error.message}`);
+    }
+  }catch(error){toast(error.message||"Spieleinstellungen konnten nicht geladen werden","triangle-alert");}
+}
+function renderGameSettingsModal(message=""){
+  const detail=gameLibrary.selectedGame;
+  if(!detail) return;
+  const settings=detail.settings;
+  const selected=new Set((settings.backgroundPrograms||[]).map(item=>`${item.name.toLowerCase()}|${item.path.toLowerCase()}`));
+  const isManual=detail.game.id.startsWith("manual:");
+  const backgroundMarkup=gameLibrary.backgroundOptions.length
+    ? gameLibrary.backgroundOptions.map((program,index)=>`<label class="background-option"><input type="checkbox" data-background-index="${index}" ${selected.has(`${program.name.toLowerCase()}|${program.path.toLowerCase()}`)?"checked":""}><span>${escapeHtml(program.name)}</span></label>`).join("")
+    : `<p class="game-help">Keine zulässigen Hintergrundprogramme gefunden.</p>`;
+  $("#game-modal").innerHTML=`<div class="game-modal-head"><div><h2 id="game-modal-title">${escapeHtml(detail.game.name)} – Einstellungen</h2><p>${escapeHtml(detail.game.launcher)} · Änderungen betreffen nur dieses Spiel.</p></div><button class="btn btn-ghost btn-sm" id="game-modal-close" aria-label="Dialog schließen"><i data-lucide="x"></i></button></div>
+    <p class="game-help">${escapeHtml(message||"Alle Optionen sind zunächst deaktiviert. Vor der ersten Aktivierung fragt Ghost Core nach einer Bestätigung.")}</p>
+    <label class="game-option"><input type="checkbox" id="game-priority-enabled" ${settings.priorityEnabled?"checked":""}><span><b>Prozesspriorität aktivieren</b><small>Wirkt nur auf den direkt gestarteten Spielprozess. Bei Launcher-Spielen wird die Launcher-Priorität nicht verändert. Keine Echtzeit-Priorität.</small></span></label>
+    <select class="game-setting-select" id="game-priority" ${settings.priorityEnabled?"":"disabled"}><option value="Normal" ${settings.priority==="Normal"?"selected":""}>Normal</option><option value="AboveNormal" ${settings.priority==="AboveNormal"?"selected":""}>Über Normal</option></select>
+    <label class="game-option"><input type="checkbox" id="game-fullscreen" ${settings.fullscreenOptimization?"checked":""} ${detail.game.exePath?"":"disabled"}><span><b>Vollbildoptimierungen deaktivieren</b><small>${detail.game.exePath?"Setzt ausschließlich den benutzerspezifischen AppCompat-Wert für die EXE dieses Spiels. Der ursprüngliche Wert wird gespeichert und beim Zurücksetzen wiederhergestellt.":"Für diese Launcher-Verknüpfung wurde keine sichere Spiele-EXE ermittelt."}</small></span></label>
+    <div class="game-option"><input type="checkbox" id="game-background-enabled" ${settings.backgroundPrograms?.length?"checked":""}><span><b>Ausgewählte Hintergrundprogramme normal schließen</b><small>Ghost Core fragt vor jedem Start erneut. Es werden keine Prozesse erzwungen beendet und geschützte Programme sind ausgeschlossen.</small><button type="button" class="btn btn-ghost btn-sm" id="game-bg-refresh" style="margin-top:8px">Laufende Programme aktualisieren</button><div class="background-picker">${backgroundMarkup}</div></span></div>
+    <label class="game-option"><input type="checkbox" id="game-restore-background" ${settings.restoreBackgroundPrograms?"checked":""}><span><b>Geschlossene Programme nach Spielende wieder starten</b><small>Nur mit gespeichertem, exakt geprüftem EXE-Pfad. Funktioniert zuverlässig nur bei direkt gestarteten Spielen.</small></span></label>
+    <p class="game-help">Status: ${settings.fullscreenApplied?"Vollbildoptimierung wurde für diese EXE gesetzt.":settings.fullscreenOptimization?"Aktiviert; wird beim nächsten Spielstart gesetzt.":"Keine Optimierung angewendet."} Prozesspriorität wirkt erst nach dem nächsten Start.</p>
+    <div class="modal-actions">${isManual?`<button class="btn btn-ghost btn-sm" id="game-remove">Spiel entfernen</button>`:""}<span class="spacer"></span><button class="btn btn-ghost btn-sm" id="game-reset"><i data-lucide="rotate-ccw"></i>Änderungen rückgängig machen</button><button class="btn btn-primary btn-sm" id="game-save">Speichern</button></div>`;
+  $("#game-modal-backdrop").classList.add("open");
+  icons();
+  $("#game-modal-close").onclick=closeGameModal;
+  $("#game-priority-enabled").onchange=()=>{$("#game-priority").disabled=!$("#game-priority-enabled").checked};
+  $("#game-bg-refresh").onclick=refreshBackgroundOptions;
+  $("#game-save").onclick=saveGameSettings;
+  $("#game-reset").onclick=resetGameSettings;
+  if(isManual) $("#game-remove").onclick=removeLibraryGame;
+}
+async function refreshBackgroundOptions(){
+  const detail=gameLibrary.selectedGame;
+  if(!detail) return;
+  const selected=Array.from(document.querySelectorAll("[data-background-index]:checked"))
+    .map(input=>gameLibrary.backgroundOptions[Number(input.dataset.backgroundIndex)])
+    .filter(Boolean);
+  try{
+    const latest=await window.ghostGames.getBackgroundOptions();
+    const keep=new Set(selected.map(program=>`${program.name.toLowerCase()}|${program.path.toLowerCase()}`));
+    gameLibrary.backgroundOptions=latest;
+    detail.settings.backgroundPrograms=latest.filter(program=>keep.has(`${program.name.toLowerCase()}|${program.path.toLowerCase()}`));
+    renderGameSettingsModal("Programmliste aktualisiert. Bitte wähle nur Programme, die du selbst schließen möchtest.");
+  }catch(error){renderGameSettingsModal(error.message||"Programmliste konnte nicht geladen werden.");}
+}
+async function saveGameSettings(){
+  const detail=gameLibrary.selectedGame;
+  if(!detail) return;
+  const selectedIndexes=Array.from(document.querySelectorAll("[data-background-index]:checked")).map(input=>Number(input.dataset.backgroundIndex));
+  const backgroundPrograms=selectedIndexes.map(index=>gameLibrary.backgroundOptions[index]).filter(Boolean);
+  const input={
+    priorityEnabled:$("#game-priority-enabled").checked,
+    priority:$("#game-priority").value,
+    fullscreenOptimization:$("#game-fullscreen").checked,
+    backgroundPrograms:$("#game-background-enabled").checked?backgroundPrograms:[],
+    restoreBackgroundPrograms:$("#game-restore-background").checked,
+  };
+  const button=$("#game-save"); button.disabled=true;
+  try{
+    const result=await window.ghostGames.saveSettings(detail.game.id,input);
+    if(result.canceled){button.disabled=false;return;}
+    await loadGameLibrary();
+    closeGameModal();
+    toast("Spieleinstellungen lokal gespeichert","save");
+  }catch(error){
+    renderGameSettingsModal(error.message||"Einstellungen konnten nicht gespeichert werden.");
+    toast(error.message||"Einstellungen konnten nicht gespeichert werden","triangle-alert");
+  }
+}
+async function resetGameSettings(){
+  const detail=gameLibrary.selectedGame;
+  if(!detail) return;
+  try{
+    const result=await window.ghostGames.resetSettings(detail.game.id);
+    detail.settings=result;
+    await loadGameLibrary();
+    closeGameModal();
+    toast("Änderungen für dieses Spiel wurden zurückgesetzt","rotate-ccw");
+  }catch(error){toast(error.message||"Änderungen konnten nicht zurückgesetzt werden","triangle-alert");}
+}
+async function removeLibraryGame(){
+  const detail=gameLibrary.selectedGame;
+  if(!detail||!confirm(`„${detail.game.name}“ aus der lokalen Bibliothek entfernen?`)) return;
+  try{
+    await window.ghostGames.remove(detail.game.id);
+    closeGameModal(); await loadGameLibrary();
+    toast("Spiel aus der lokalen Bibliothek entfernt","trash-2");
+  }catch(error){toast(error.message||"Spiel konnte nicht entfernt werden","triangle-alert");}
 }
 
 function formatBytes(bytes){
@@ -987,15 +1216,31 @@ async function runSystemScan(){
   }
   if(systemScan.status==="scanning"&&systemScan.promise) return systemScan.promise;
   systemScan.status="scanning"; systemScan.error=null; systemScan.result=null;
+  systemScan.progress=4; systemScan.progressLabel="Lokaler Systemscan wird gestartet";
   refreshCurrentScanPage();
+  const unsubscribeProgress=window.ghostSystem.onScanProgress?.(progress=>{
+    systemScan.progress=Math.max(systemScan.progress,Number(progress.percent)||0);
+    systemScan.progressLabel=progress.label||"System wird geprüft";
+    refreshCurrentScanPage();
+  });
+  const startedAt=Date.now();
   systemScan.promise=(async()=>{
     try{
-      systemScan.result=await window.ghostSystem.scanSystem();
+      const [result]=await Promise.all([
+        window.ghostSystem.scanSystem(),
+        new Promise(resolve=>setTimeout(resolve,10000)),
+      ]);
+      const remaining=Math.max(0,10000-(Date.now()-startedAt));
+      if(remaining>0) await new Promise(resolve=>setTimeout(resolve,remaining));
+      systemScan.result=result;
       systemScan.status="complete";
+      systemScan.progress=100;
+      systemScan.progressLabel="Systemscan abgeschlossen";
     }catch(error){
       systemScan.error=error.message||"Unbekannter Fehler beim Systemscan.";
       systemScan.status="error";
     }finally{
+      unsubscribeProgress?.();
       systemScan.promise=null;
       refreshCurrentScanPage();
     }
@@ -1019,6 +1264,8 @@ function dashboard(){
     ["hard-drive","Systemlaufwerk",scanned?.systemDrive?`${formatBytes(scanned.systemDrive.freeBytes)} frei von ${formatBytes(scanned.systemDrive.sizeBytes)}`:"Nicht erkannt"],
     ["rocket","Autostart",scanned?`${scanned.startupCount ?? "?"} Einträge`:"Scan läuft …"],
     ["app-window","Windows",scanned?`${scanned.osName} ${scanned.osVersion} (Build ${scanned.osBuild})`:"Scan läuft …"],
+    ["timer","Uptime",scanned?.uptimeHours!==null&&scanned?.uptimeHours!==undefined?`${scanned.uptimeHours} Stunden`:"Nicht erkannt"],
+    ["activity","Laufende Prozesse",scanned?.processCount!==null&&scanned?.processCount!==undefined?`${scanned.processCount} Prozesse`:"Nicht erkannt"],
   ];
   const recommendationMarkup=result
     ? result.recommendations.length
@@ -1027,8 +1274,15 @@ function dashboard(){
     : systemScan.status==="error"
       ? scanEntry("Systemscan fehlgeschlagen",systemScan.error,"Fehler","error")
       : scanEntry("Systemscan läuft","Die lokalen Windows-Einstellungen werden nur gelesen.","Wird geprüft","unknown");
+  const issueMarkup=result
+    ? result.issues?.length
+      ? result.issues.slice(0,7).map(issue=>`<div class="issue-entry ${issue.severity}"><i class="issue-dot"></i><div><b>${escapeHtml(issue.title)}</b><small>${escapeHtml(issue.detail)}</small><em>Empfehlung: ${escapeHtml(issue.action)}</em></div></div>`).join("")
+      : `<div class="issue-entry medium"><i class="issue-dot"></i><div><b>Keine kritischen Probleme erkannt</b><small>Die geprüften Bereiche liefern derzeit keine auffälligen Werte.</small></div></div>`
+    : systemScan.status==="error"
+      ? `<div class="issue-entry critical"><i class="issue-dot"></i><div><b>Scan fehlgeschlagen</b><small>${escapeHtml(systemScan.error||"Es liegt kein Scan-Ergebnis vor.")}</small></div></div>`
+      : `<div class="issue-entry medium"><i class="issue-dot"></i><div><b>Probleme werden geprüft</b><small>${escapeHtml(systemScan.progressLabel)}</small></div></div>`;
   const checkMarkup=result
-    ? result.checks.slice(0,8).map(check=>scanEntry(check.title,check.detail,scanStatusLabel(check.status),check.status)).join("")
+    ? `${result.recommendations.length?`<div class="scan-entry"><div><b>Vorgeschlagene Tweaks</b><small>${escapeHtml(result.recommendations.slice(0,4).map(item=>item.title).join(" · "))}</small></div><span class="scan-badge recommended">${result.recommendations.length}</span></div>`:""}${result.checks.slice(0,7).map(check=>scanEntry(check.title,check.detail,scanStatusLabel(check.status),check.status)).join("")}`
     : scanEntry("Erkennungsstatus",systemScan.error||"Die Ergebnisse erscheinen hier, sobald der Scan fertig ist.",systemScan.status==="error"?"Fehler":"Wird geprüft",systemScan.status==="error"?"error":"unknown");
   const scanStatus=result
     ? `${measured} Einstellungen erkannt · ${applied} Zielwerte bereits gesetzt`
@@ -1054,6 +1308,7 @@ function dashboard(){
           <h3>${score===null||score===undefined?"System wird geprüft":"Systemstatus"} <em>${score===null||score===undefined?"":"· "+score+"/100"}</em></h3>
           <p>${escapeHtml(result?.score.note||"Der lokale Scan liest Systemdaten und bekannte Einstellungen. Es werden keine Tweaks angewendet.")}</p>
           <div class="scan-note">${result?`Scan abgeschlossen: ${escapeHtml(new Date(result.scannedAt).toLocaleString())} · Messabdeckung ${result.score.factorsMeasured}/${result.score.factorsTotal} Score-Faktoren`:"Der Scan läuft lokal und kann einige Sekunden dauern."}</div>
+          ${systemScan.status==="scanning"?`<div class="scan-progress"><div class="scan-progress-row"><span>${escapeHtml(systemScan.progressLabel)}</span><b>${systemScan.progress}%</b></div><div class="scan-progress-bar"><i style="width:${systemScan.progress}%"></i></div></div>`:""}
         </div>
       </div>
 
@@ -1063,9 +1318,9 @@ function dashboard(){
       </div>
 
       <div class="card quick">
-        <div class="card-title"><b>Vorschläge</b><span>${result?`${result.recommendations.length} gefunden`:"Wird ermittelt"}</span></div>
-        <div class="scan-list">${recommendationMarkup}</div>
-        <p class="scan-note">Vorschläge sind Hinweise, keine automatischen Änderungen. Prüfe die Auswirkungen vor jeder manuellen Anpassung.</p>
+        <div class="card-title"><b>Erkannte Probleme</b><span>${result?`${result.issues?.length||0} gefunden`:"Wird ermittelt"}</span></div>
+        <div class="issue-list">${issueMarkup}</div>
+        <p class="scan-note">Nur messbare lokale Zustände werden bewertet. Kritisch bedeutet nicht automatisch ein Hardwaredefekt.</p>
       </div>
 
       <div class="card activity">
@@ -1179,6 +1434,14 @@ function bind(id){
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
   if(id==="dashboard"){
     $("#scan-again")?.addEventListener("click",runSystemScan);
+  } else if(id==="library"){
+    $("#games-add")?.addEventListener("click",addLibraryGame);
+    $("#games-refresh")?.addEventListener("click",loadGameLibrary);
+    $("#games-retry")?.addEventListener("click",loadGameLibrary);
+    $("#games-launcher")?.addEventListener("change",event=>{gameLibrary.launcher=event.target.value;renderGameLibrary()});
+    $("#games-sort")?.addEventListener("change",event=>{gameLibrary.sort=event.target.value;renderGameLibrary()});
+    document.querySelectorAll("[data-game-play]").forEach(button=>button.onclick=()=>launchLibraryGame(button.dataset.gamePlay));
+    document.querySelectorAll("[data-game-settings]").forEach(button=>button.onclick=()=>openGameSettings(button.dataset.gameSettings));
   } else if(id==="cleaner"){
     document.querySelectorAll("[data-c]").forEach(s=>s.onclick=()=>s.setAttribute("aria-checked", s.getAttribute("aria-checked")!=="true"));
     $("#clean-btn").onclick=e=>{
@@ -1214,7 +1477,10 @@ function bind(id){
   }
 }
 
-$("#search").addEventListener("input",()=>{ if(PAGES[state.page]) refreshTweaks(state.page) });
+$("#search").addEventListener("input",()=>{
+  if(PAGES[state.page]) refreshTweaks(state.page);
+  else if(state.page==="library"){gameLibrary.search=$("#search").value;renderGameLibrary()}
+});
 document.addEventListener("keydown",e=>{ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"&&$("#app").classList.contains("active")){ e.preventDefault(); $("#search").focus() } });
 
 function escapeHtml(s){ return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])) }

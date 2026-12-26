@@ -12,7 +12,19 @@ Ghost Core ist eine Windows-App auf Electron-Basis. Beim Start liest ein lokaler
 
 Der Scan startet beim Öffnen der Desktop-App und kann im Dashboard oder auf einer Tweaking-Seite erneut gestartet werden. Er liest unter anderem Windows-/Hardwareinformationen, freien Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
 
+Die Oberfläche zeigt zusätzlich Uptime, laufende Prozesse, ausstehende Neustarts, erkannte Autostartprogramme, priorisierte Probleme und konkrete manuelle Handlungsvorschläge. Der Fortschritt wird während der lokalen Prüfung angezeigt. Je nach System dauert der Scan typischerweise zehn bis zwanzig Sekunden.
+
 Der System-Score ist eine Heuristik aus freiem RAM, freiem Speicher auf dem Systemlaufwerk und der Autostart-Anzahl. Er ist weder ein FPS-Wert noch ein Benchmark. Nur Einstellungen mit einem zuverlässig lesbaren Prüfwert werden als erkannt oder Vorschlag markiert; andere Tweaks erscheinen als nicht geprüft/unbekannt. Die Oberfläche wendet keine Tweaks an. Die angezeigten Tweak-Seiten bleiben insoweit ein Prototyp.
+
+## Lokale Spielbibliothek
+
+Die Spielebibliothek erkennt Steam über die `libraryfolders.vdf`- und `appmanifest_*.acf`-Dateien sowie Epic Games über lokale `.item`-Manifeste. Riot/Valorant, Roblox, EA, Ubisoft, Battle.net und Xbox werden soweit möglich über bekannte Startmenü-Verknüpfungen erkannt. Die Suche ist auf diese Manifeste, Launcher-Orte und Startmenü-Verknüpfungen begrenzt; Laufwerke werden nicht rekursiv durchsucht und `WindowsApps` wird nie gescannt. Die automatische Erkennung ist unvollständig.
+
+Nicht erkannte Spiele lassen sich über **Spiel hinzufügen** aus einer EXE oder `.lnk`-Verknüpfung aufnehmen. Bibliothek, lokale Pfade, Artworks und Einstellungen liegen ausschließlich in `app.getPath("userData")` (`game-library.json`). Sie werden nicht an Supabase oder andere Server übertragen. Lokale Launcher-Artworks bzw. Programmicons werden genutzt; andernfalls erscheint das Ghost-Core-Fallback-Icon.
+
+Pro Spiel sind optional Prozesspriorität (Normal/Über Normal), die Vollbildoptimierung nur für die gewählte Spiele-EXE und vom Nutzer ausgewählte Hintergrundprogramme konfigurierbar. Optionen sind standardmäßig aus; vor der ersten Aktivierung fragt Ghost Core nach Bestätigung. Hintergrundprogramme werden vor jedem Start nur nach ausdrücklicher Zustimmung um normales Schließen gebeten; Prozesse werden niemals erzwungen beendet. Geschlossene Programme werden nur bei aktiviertem Wiederherstellen, gespeichertem EXE-Pfad und direkt gestarteten Spielen nach Spielende neu gestartet. Bei Launcher-Spielen setzt Ghost Core keine Priorität auf den Launcher und kann das Spielende nicht in jedem Fall erkennen.
+
+Die Vollbildoption verwendet nur den benutzerspezifischen AppCompat-Eintrag für die konkrete EXE und speichert den vorherigen Wert. **Änderungen rückgängig machen** stellt diesen Wert wieder her und setzt die Spieloptionen zurück. Es werden keine Dienste, systemweiten Registry-Werte, Defender-, Firewall- oder Sicherheitsoptionen geändert. Geschützte System-, Launcher-, Discord- und Anti-Cheat-Prozesse stehen nicht als Hintergrundprogramme zur Auswahl. Sicherheitssoftware wird zusätzlich anhand der Windows-Sicherheitscenter-Produktpfade ausgeschlossen; falls diese Prüfung nicht verfügbar ist, deaktiviert Ghost Core die Auswahl und das Schließen von Hintergrundprogrammen vorsichtshalber.
 
 ## Git und automatische Updates
 
@@ -28,14 +40,14 @@ Die Release-Dateien sind vorbereitet:
 Einmalige Einrichtung:
 
 1. Erstelle auf GitHub ein Repository und verbinde es lokal als `origin`.
-2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für diese Version ist es `v4.2.2`:
+2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für die nächste Version ist es `v4.2.3`:
 
    ```powershell
    git add .
-   git commit -m "Prepare Ghost Core 4.2.2 release"
+   git commit -m "Prepare Ghost Core 4.2.3 release"
    git push -u origin main
-   git tag v4.2.2
-   git push origin v4.2.2
+   git tag v4.2.3
+   git push origin v4.2.3
    ```
 
 3. GitHub Actions baut den NSIS-Installer und hängt Installer und Update-Metadaten an ein GitHub Release. Das Repository muss für automatische Downloads der Nutzer öffentlich sein. Wenn der Quellcode privat bleiben soll, nutze ein separates öffentliches Release-Repository oder einen öffentlichen Update-Server.
@@ -122,6 +134,7 @@ Der Publishable Key ist für die Desktop-App vorgesehen. **Keinen `service_role`
 | --- | --- |
 | `app/index.html` | Oberfläche |
 | `main.js` | Electron-Hauptprozess, Discord-Anmeldung und Freigabeprüfung |
+| `game-library.js` | Lokale Launcher-Erkennung, sichere Spielstarts und spielbezogene lokale Einstellungen |
 | `preload.js` | Sichere IPC-Brücke zwischen UI und Electron, einschließlich Systemscan |
 | `supabase-config.json` | Supabase-Projekt-URL und Publishable Key |
 | `electron-builder.config.cjs` | Installer- und GitHub-Release-Konfiguration |

@@ -1,0 +1,5 @@
+- Ergänzt eine lokale Spielebibliothek mit Steam- und Epic-Manifesterkennung sowie Startmenü-Verknüpfungen für unterstützte Launcher.
+- Nicht erkannte Spiele können manuell über eine EXE oder Windows-Verknüpfung hinzugefügt und gestartet werden.
+- Spielbezogene Optionen für Prozesspriorität, AppCompat-Vollbildoptimierung und vom Nutzer ausgewählte Hintergrundprogramme.
+- Alle Spieleinstellungen und Pfade bleiben lokal; WindowsApps und vollständige Laufwerke werden nicht durchsucht.
+- Verbessert den Systemscan mit priorisierten Problemen, zusätzlichen Systeminformationen und sichtbarem Fortschritt.

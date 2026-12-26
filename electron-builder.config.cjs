@@ -4,7 +4,7 @@ const [owner, repo] = repository.split("/");
 module.exports = {
   appId: "com.ghostcore.app",
   productName: "Ghost Core",
-  files: ["main.js", "preload.js", "supabase-config.json", "app/**/*"],
+  files: ["main.js", "game-library.js", "preload.js", "supabase-config.json", "app/**/*"],
   win: { target: ["portable", "nsis"] },
   directories: { output: "dist" },
   ...(owner && repo ? {

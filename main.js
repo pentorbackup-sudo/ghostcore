@@ -3,6 +3,7 @@ const { createClient } = require("@supabase/supabase-js");
 const WebSocket = require("ws");
 const { autoUpdater } = require("electron-updater");
 const { execFile } = require("child_process");
+const { createGameLibrary } = require("./game-library");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
@@ -17,6 +18,7 @@ let supabase;
 let mainWindow;
 let updateWindow;
 let systemScanInFlight;
+let gameLibrary;
 let updateCheckInProgress = false;
 let allowUpdateWindowClose = false;
 let updaterState = {
@@ -29,6 +31,7 @@ let updaterState = {
 
 const WINDOWS_SCAN_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 
 function Read-RegistryValue {
   param([string]$Path, [string]$Name)
@@ -45,6 +48,17 @@ $gpus = @(Get-CimInstance -ClassName Win32_VideoController | ForEach-Object { $_
 $drive = Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' |
   Where-Object { $_.DeviceID -eq $env:SystemDrive } | Select-Object -First 1
 $startupCount = @(Get-CimInstance -ClassName Win32_StartupCommand).Count
+$startupItems = @(Get-CimInstance -ClassName Win32_StartupCommand |
+  Select-Object Name, Command, Location, User)
+$uptimeHours = [Math]::Round(((Get-Date) - $os.LastBootUpTime).TotalHours, 1)
+$processCount = @(Get-Process -ErrorAction SilentlyContinue).Count
+$pendingReboot = [bool]((
+  Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+) -or (
+  Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+))
+$pendingRebootFile = Read-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' 'PendingFileRenameOperations'
+if ($null -ne $pendingRebootFile) { $pendingReboot = $true }
 $services = @(Get-CimInstance -ClassName Win32_Service -Filter "Name='SysMain' OR Name='WSearch' OR Name='Spooler' OR Name='bthserv' OR Name='lfsvc' OR Name='Fax' OR Name='RemoteRegistry' OR Name='XblAuthManager' OR Name='XblGameSave' OR Name='XboxNetApiSvc' OR Name='XboxGipSvc'" |
   Select-Object Name, State, StartMode)
 $driveInfo = $null
@@ -67,6 +81,10 @@ if ($drive) {
     gpus = $gpus
     systemDrive = $driveInfo
     startupCount = $startupCount
+    startupItems = $startupItems
+    uptimeHours = $uptimeHours
+    processCount = $processCount
+    pendingReboot = $pendingReboot
     services = $services
   }
   settings = [ordered]@{
@@ -250,48 +268,83 @@ function buildSystemScan(inventory) {
   const diskFreeBytes = numericValue(systemDrive?.freeBytes);
   const diskFreePercent = diskSizeBytes > 0 && diskFreeBytes !== null ? diskFreeBytes / diskSizeBytes * 100 : null;
   const startupCount = numericValue(rawSystem.startupCount);
+  const uptimeHours = numericValue(rawSystem.uptimeHours);
+  const processCount = numericValue(rawSystem.processCount);
+  const issues = [];
   let score = 100;
   let scoreFactors = 0;
   if (memoryFreePercent !== null) {
     scoreFactors += 1;
-    if (memoryFreePercent < 10) score -= 25;
-    else if (memoryFreePercent < 20) score -= 12;
+    if (memoryFreePercent < 10) {
+      score -= 25;
+      issues.push({ severity:"critical", category:"Arbeitsspeicher", title:"Sehr wenig freier RAM", detail:`Nur ${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers sind frei.`, action:"Prüfe RAM-Auslastung und unnötige Autostartprogramme." });
+    } else if (memoryFreePercent < 20) {
+      score -= 12;
+      issues.push({ severity:"high", category:"Arbeitsspeicher", title:"Arbeitsspeicher knapp", detail:`Noch ${memoryFreePercent.toFixed(0)} % RAM sind frei.`, action:"Beende nicht benötigte Programme oder prüfe den Autostart." });
+    } else if (memoryFreePercent < 35) {
+      issues.push({ severity:"medium", category:"Arbeitsspeicher", title:"Mittlere Speicherbelastung", detail:`${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers sind derzeit frei.`, action:"Bei Verzögerungen laufende Anwendungen kontrollieren." });
+    }
   }
   if (diskFreePercent !== null) {
     scoreFactors += 1;
-    if (diskFreePercent < 5) score -= 25;
-    else if (diskFreePercent < 10) score -= 18;
-    else if (diskFreePercent < 20) score -= 10;
+    if (diskFreePercent < 5) {
+      score -= 25;
+      issues.push({ severity:"critical", category:"Speicherplatz", title:"Systemlaufwerk kritisch voll", detail:`Nur ${diskFreePercent.toFixed(0)} % Speicher frei.`, action:"Nicht benötigte große Dateien oder Windows temporäre Daten prüfen." });
+    } else if (diskFreePercent < 10) {
+      score -= 18;
+      issues.push({ severity:"high", category:"Speicherplatz", title:"Wenig Platz auf dem Systemlaufwerk", detail:`Nur ${diskFreePercent.toFixed(0)} % Speicher frei.`, action:"Speicherplatz in den Windows-Einstellungen überprüfen." });
+    } else if (diskFreePercent < 20) {
+      score -= 10;
+      issues.push({ severity:"medium", category:"Speicherplatz", title:"Speicherplatz wird knapp", detail:`Noch ${diskFreePercent.toFixed(0)} % frei.`, action:"Große Dateien und nicht benötigte Downloads prüfen." });
+    }
   }
   if (startupCount !== null) {
     scoreFactors += 1;
-    if (startupCount > 15) score -= 20;
-    else if (startupCount > 8) score -= 10;
-    else if (startupCount > 5) score -= 5;
+    if (startupCount > 15) {
+      score -= 20;
+      issues.push({ severity:"high", category:"Autostart", title:"Sehr viele Autostart-Einträge", detail:`Windows meldet ${startupCount} Einträge.`, action:"Nur Programme entfernen, die beim Start nicht benötigt werden." });
+    } else if (startupCount > 8) {
+      score -= 10;
+      issues.push({ severity:"medium", category:"Autostart", title:"Mehrere Autostart-Einträge", detail:`Windows meldet ${startupCount} Einträge.`, action:"Programme prüfen, die das Hochfahren verlangsamen könnten." });
+    } else if (startupCount > 5) score -= 5;
+  }
+  if (rawSystem.pendingReboot === true) {
+    issues.push({ severity:"medium", category:"Windows", title:"Neustart ausstehend", detail:"Windows meldet Änderungen, die einen Neustart erfordern.", action:"Ein Neustart kann offene Updates oder Treiberänderungen abschließen." });
   }
 
   const recommendations = [];
   if (memoryFreePercent !== null && memoryFreePercent < 20) {
     recommendations.push({
-      category: "Speicher", title: "Arbeitsspeicher prüfen",
+      severity: "high", category: "Speicher", title: "Arbeitsspeicher prüfen",
       detail: `Beim Scan waren ${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers frei. Prüfe laufende Programme und den Autostart.`,
+      action: "Task-Manager öffnen und Prozesse nach Speicherverbrauch sortieren.",
     });
   }
   if (diskFreePercent !== null && diskFreePercent < 20) {
     recommendations.push({
-      category: "Speicher", title: `Wenig freier Speicher auf ${systemDrive?.name || "dem Systemlaufwerk"}`,
+      severity: diskFreePercent < 10 ? "high" : "medium", category: "Speicher", title: `Wenig freier Speicher auf ${systemDrive?.name || "dem Systemlaufwerk"}`,
       detail: `Auf dem Systemlaufwerk sind ${diskFreePercent.toFixed(0)} % frei. Prüfe Windows Speicheroptimierung, bevor du Dateien löschst.`,
+      action: "Windows Einstellungen → System → Speicher prüfen.",
     });
   }
   if (startupCount !== null && startupCount > 8) {
     recommendations.push({
-      category: "Autostart", title: "Autostart überprüfen",
+      severity: startupCount > 15 ? "high" : "medium", category: "Autostart", title: "Autostart überprüfen",
       detail: `Windows meldet ${startupCount} Autostart-Einträge. Deaktiviere nur Programme, die du nicht direkt nach dem Start brauchst.`,
+      action: "Task-Manager → Autostart oder Windows Einstellungen → Apps → Autostart prüfen.",
+    });
+  }
+  if (rawSystem.pendingReboot === true) {
+    recommendations.push({
+      severity: "medium", category: "Windows", title: "Ausstehenden Neustart durchführen",
+      detail: "Windows meldet ausstehende Änderungen oder Updates.",
+      action: "Alle wichtigen Programme schließen und Windows anschließend neu starten.",
     });
   }
   for (const check of checks) {
     if (check.status === "recommended") recommendations.push({
-      category: check.title, title: check.title, detail: check.detail,
+      severity: "medium", category: check.title, title: check.title, detail: check.detail,
+      action: "In den Windows-Einstellungen oder der entsprechenden Kategorie manuell prüfen.",
     });
   }
 
@@ -311,11 +364,18 @@ function buildSystemScan(inventory) {
       memory: { totalBytes: totalMemoryBytes, freeBytes: freeMemoryBytes },
       systemDrive,
       startupCount,
+      startupItems: Array.isArray(rawSystem.startupItems)
+        ? rawSystem.startupItems.filter(item => item && typeof item.Name === "string").slice(0, 20)
+        : [],
+      uptimeHours,
+      processCount,
+      pendingReboot: rawSystem.pendingReboot === true,
       services: serviceRows.map(service => ({
         name: service.Name, state: service.State, startMode: service.StartMode,
       })),
     },
     checks,
+    issues,
     recommendations,
     score: {
       value: scoreFactors ? Math.max(0, Math.round(score)) : null,
@@ -326,11 +386,18 @@ function buildSystemScan(inventory) {
   };
 }
 
-function scanWindowsSystem() {
+function scanWindowsSystem(webContents) {
   if (process.platform !== "win32") {
     return Promise.reject(new Error("Der Systemscan ist nur unter Windows verfügbar."));
   }
   if (systemScanInFlight) return systemScanInFlight;
+
+  const sendProgress = (percent, label) => {
+    if (webContents && !webContents.isDestroyed()) {
+      webContents.send("system:scan-progress", { percent, label });
+    }
+  };
+  sendProgress(8, "Hardware- und Windows-Daten werden gelesen");
 
   systemScanInFlight = new Promise((resolve, reject) => {
     execFile("powershell.exe", [
@@ -341,7 +408,11 @@ function scanWindowsSystem() {
         return;
       }
       try {
-        resolve(buildSystemScan(JSON.parse(stdout)));
+        sendProgress(72, "Registry und Dienste werden ausgewertet");
+        const result = buildSystemScan(JSON.parse(stdout));
+        sendProgress(92, "Probleme und Empfehlungen werden sortiert");
+        sendProgress(100, "Systemscan abgeschlossen");
+        resolve(result);
       } catch (parseError) {
         reject(new Error(`Windows-Systemscan lieferte ungültige Daten: ${parseError.message}`));
       }
@@ -350,6 +421,18 @@ function scanWindowsSystem() {
     systemScanInFlight = null;
   });
   return systemScanInFlight;
+}
+
+function requireGameLibrary() {
+  if (!gameLibrary) throw new Error("Die lokale Spielbibliothek ist noch nicht bereit.");
+  return gameLibrary;
+}
+
+function gameLibraryForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Spielbibliothek-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  return requireGameLibrary();
 }
 
 function readSupabaseConfig() {
@@ -730,7 +813,21 @@ async function currentProfile() {
 
 ipcMain.handle("discord:connect", event => connectDiscord(event.sender));
 ipcMain.handle("discord:get-profile", () => currentProfile());
-ipcMain.handle("system:scan", () => scanWindowsSystem());
+ipcMain.handle("system:scan", event => scanWindowsSystem(event.sender));
+ipcMain.handle("games:list", event => gameLibraryForEvent(event).list());
+ipcMain.handle("games:add", async event => {
+  const library = gameLibraryForEvent(event);
+  const added = await library.add(BrowserWindow.fromWebContents(event.sender));
+  return added ? library.list() : null;
+});
+ipcMain.handle("games:remove", (event, gameId) => gameLibraryForEvent(event).remove(gameId));
+ipcMain.handle("games:settings", (event, gameId) => gameLibraryForEvent(event).openSettings(gameId));
+ipcMain.handle("games:save-settings", (event, gameId, settings) =>
+  gameLibraryForEvent(event).saveSettings(gameId, settings, BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("games:reset-settings", (event, gameId) => gameLibraryForEvent(event).resetSettings(gameId));
+ipcMain.handle("games:background-options", event => gameLibraryForEvent(event).getBackgroundOptions());
+ipcMain.handle("games:launch", (event, gameId) =>
+  gameLibraryForEvent(event).launch(gameId, BrowserWindow.fromWebContents(event.sender)));
 ipcMain.handle("updater:get-state", () => updaterState);
 ipcMain.on("updater:retry", () => {
   updaterState = { status: "checking", version: "", releaseNotes: "Release Notes werden geprüft.", progress: 0, error: "" };
@@ -758,6 +855,7 @@ ipcMain.on("win:toggle-maximize", event => {
 ipcMain.on("win:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
 
 app.whenReady().then(() => {
+  gameLibrary = createGameLibrary({ app, dialog, shell });
   configureAutoUpdates();
 });
 app.on("window-all-closed", () => app.quit());

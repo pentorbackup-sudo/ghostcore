@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld("ghostAuth", {
 
 contextBridge.exposeInMainWorld("ghostSystem", {
   scanSystem: () => ipcRenderer.invoke("system:scan"),
+  onScanProgress: callback => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on("system:scan-progress", listener);
+    return () => ipcRenderer.removeListener("system:scan-progress", listener);
+  },
 });
 
 contextBridge.exposeInMainWorld("ghostUpdater", {
@@ -28,4 +34,15 @@ contextBridge.exposeInMainWorld("ghostUpdater", {
     ipcRenderer.on("updater:state", listener);
     return () => ipcRenderer.removeListener("updater:state", listener);
   },
+});
+
+contextBridge.exposeInMainWorld("ghostGames", {
+  list: () => ipcRenderer.invoke("games:list"),
+  add: () => ipcRenderer.invoke("games:add"),
+  remove: gameId => ipcRenderer.invoke("games:remove", gameId),
+  getSettings: gameId => ipcRenderer.invoke("games:settings", gameId),
+  saveSettings: (gameId, settings) => ipcRenderer.invoke("games:save-settings", gameId, settings),
+  resetSettings: gameId => ipcRenderer.invoke("games:reset-settings", gameId),
+  getBackgroundOptions: () => ipcRenderer.invoke("games:background-options"),
+  launch: gameId => ipcRenderer.invoke("games:launch", gameId),
 });

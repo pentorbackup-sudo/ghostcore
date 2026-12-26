@@ -1,7 +1,7 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.2.2",
+  "version": "4.2.3",
   "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {
@@ -14,6 +14,7 @@
     "productName": "Ghost Core",
     "files": [
       "main.js",
+      "game-library.js",
       "preload.js",
       "supabase-config.json",
       "app/**/*"
