@@ -8,6 +8,7 @@ const TRUSTED_ARTWORK_HOSTS = new Set([
   "cmsassets.rgpub.io",
   "images.rbxcdn.com",
   "cdn.cloudflare.steamstatic.com",
+  "shared.akamai.steamstatic.com",
 ]);
 const BLOCKED_PROCESS_NAMES = new Set([
   "system", "registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon",
@@ -223,6 +224,10 @@ function launcherForShortcut(shortcutName, targetPath, shortcutPath, appUserMode
   return SHORTCUT_ADAPTERS.find(adapter => adapter.matches(value, appUserModelId, targetPath))?.launcher || null;
 }
 
+function normalizeGameProcessName(value) {
+  return String(value || "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
 function createGameLibrary({ app, dialog, shell, nativeImage }) {
   const filePath = path.join(app.getPath("userData"), "game-library.json");
   const activeGames = new Map();
@@ -373,6 +378,12 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
     if (/\bvalorant\b/.test(name)) {
       return [
         "https://cmsassets.rgpub.io/sanity/images/dsfx7636/news/cbf4460132cdfeb2a97fad5f9dd25ba0bc058f76-128x128.png?accountingTag=VAL",
+      ];
+    }
+    if ((game?.launch?.type === "steam" && String(game.launch.appId) === "4262460") ||
+        normalizeGameProcessName(name) === "robrun") {
+      return [
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/4262460/0cef00dbfabf5f15adbf8b18e84cc8ef53dce963/capsule_231x87.jpg?t=1795595062",
       ];
     }
     if (/\broblox\b/.test(name)) {
@@ -1396,6 +1407,124 @@ Get-CimInstance Win32_Process | Where-Object {
     return recentGames;
   }
 
+  async function findGameExecutableInInstall(game) {
+    const installPath = game?.installPath;
+    const expectedName = normalizeGameProcessName(game?.name);
+    if (typeof installPath !== "string" || !path.isAbsolute(installPath) ||
+        !expectedName || expectedName.length < 4 || isWindowsAppsPath(installPath) ||
+        isUnderPath(installPath, process.env.WINDIR || "C:\\Windows")) return null;
+    try {
+      if (!fs.statSync(installPath).isDirectory()) return null;
+    } catch (error) {
+      if (["ENOENT", "EACCES", "EPERM"].includes(error.code)) return null;
+      throw error;
+    }
+
+    const ignoredDirectories = new Set([
+      "battleye", "crash", "crashes", "crashreporter", "easyanticheat", "redist",
+      "redistributables", "support", "uninstall", "tools",
+    ]);
+    const skippedExecutable = /^(?:unins|uninstall|setup|install|crashreporter|crashhandler|unitycrashhandler|easyanticheat|beservice)/i;
+    const directories = [{ path: installPath, depth: 0 }];
+    const candidates = [];
+    let visitedEntries = 0;
+    for (let index = 0; index < directories.length && visitedEntries < 5000; index += 1) {
+      const current = directories[index];
+      let entries;
+      try {
+        entries = await fs.promises.readdir(current.path, { withFileTypes: true });
+      } catch (error) {
+        if (["ENOENT", "EACCES", "EPERM"].includes(error.code)) continue;
+        throw error;
+      }
+      for (const entry of entries) {
+        visitedEntries += 1;
+        if (visitedEntries > 5000) break;
+        const entryPath = path.join(current.path, entry.name);
+        if (entry.isDirectory()) {
+          if (current.depth < 4 && !ignoredDirectories.has(entry.name.toLowerCase())) {
+            directories.push({ path: entryPath, depth: current.depth + 1 });
+          }
+          continue;
+        }
+        if (!entry.isFile() || path.extname(entry.name).toLowerCase() !== ".exe" ||
+            skippedExecutable.test(path.basename(entry.name, path.extname(entry.name)))) continue;
+        const executableName = normalizeGameProcessName(path.basename(entry.name, path.extname(entry.name)));
+        let score = 0;
+        if (executableName === expectedName) score = 100;
+        else if (executableName.startsWith(expectedName) && executableName.length - expectedName.length <= 32) score = 90;
+        else if (executableName.includes(expectedName)) score = 80;
+        if (score && isSafeExecutable(entryPath)) candidates.push({ path: entryPath, score });
+      }
+    }
+    if (!candidates.length) return null;
+    candidates.sort((left, right) => right.score - left.score);
+    return candidates.length > 1 && candidates[0].score === candidates[1].score
+      ? null
+      : path.resolve(candidates[0].path);
+  }
+
+  async function getGameModeTargets(gameIds) {
+    if (!Array.isArray(gameIds) || gameIds.length > 100 ||
+        gameIds.some(gameId => typeof gameId !== "string")) {
+      throw new Error("Ungültige Spielauswahl für Game Mode.");
+    }
+    const ids = [...new Set(gameIds)];
+    ids.forEach(validateGameId);
+    loadStore();
+
+    const gamesById = new Map(activeGames);
+    for (const game of store.manualGames) gamesById.set(game.id, game);
+    const unresolvedIds = ids.filter(id => !gamesById.has(id));
+    if (unresolvedIds.some(id => id.startsWith("steam:"))) {
+      for (const game of discoverSteam()) {
+        if (unresolvedIds.includes(game.id)) gamesById.set(game.id, game);
+      }
+    }
+    if (unresolvedIds.some(id => id.startsWith("epic:"))) {
+      for (const game of discoverEpic()) {
+        if (unresolvedIds.includes(game.id)) gamesById.set(game.id, game);
+      }
+    }
+    for (const id of unresolvedIds) {
+      if (!id.startsWith("shortcut:") || !/^shortcut:(?:[a-f0-9]{2}){1,120}$/i.test(id)) continue;
+      const shortcutPath = Buffer.from(id.slice("shortcut:".length), "hex").toString("utf8");
+      if (!path.isAbsolute(shortcutPath) || path.extname(shortcutPath).toLowerCase() !== ".lnk" ||
+          !fs.existsSync(shortcutPath)) continue;
+      try {
+        const shortcut = await readShortcutSafe(shortcutPath);
+        const targetPath = shortcut?.target ? path.resolve(shortcut.target) : "";
+        if (isSafeExecutable(targetPath) && fs.existsSync(targetPath)) {
+          gamesById.set(id, {
+            id,
+            name: store.detailsById[id]?.name || path.basename(shortcutPath, ".lnk"),
+            launcher: "Manuell",
+            installPath: path.dirname(targetPath),
+            exePath: targetPath,
+          });
+        }
+      } catch (error) {
+        console.warn(`Game-Mode-Startdatei konnte nicht gelesen werden: ${error.message}`);
+      }
+    }
+
+    const targets = [];
+    for (const id of ids) {
+      const game = gamesById.get(id);
+      if (!game) continue;
+      let executablePath = game.exePath && isSafeExecutable(game.exePath) && fs.existsSync(game.exePath)
+        ? path.resolve(game.exePath)
+        : null;
+      if (!executablePath && game.installPath) {
+        executablePath = await findGameExecutableInInstall(game);
+      }
+      if (!executablePath) continue;
+      const realPath = fs.realpathSync(executablePath);
+      if (isSafeExecutable(realPath)) targets.push({ id, exePath: realPath });
+    }
+    return targets;
+  }
+
   async function getRunningGame() {
     if (process.platform !== "win32") return null;
     const games = await list();
@@ -1439,6 +1568,7 @@ if ($match) {
   return {
     list,
     recent,
+    getGameModeTargets,
     getRunningGame,
     getIcon: getGameIcon,
     add: addGame,

@@ -1,0 +1,4 @@
+- Game Mode checks selected games about once per second and starts its first detection immediately after initialization. It no longer rebuilds the full game library on every check.
+- For selected Steam, Epic, and shortcut entries without a known executable, Game Mode resolves a matching executable from the known install folder using a bounded search. Ambiguous or unavailable executables are not selected.
+- The Game Mode list now indicates whether a selected game's executable is ready for detection.
+- ROB RUN (Steam app 4262460) now uses its verified Steam capsule artwork. The image is downloaded only from the fixed Steam CDN URL and remains cached locally.

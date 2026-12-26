@@ -24,7 +24,7 @@ Nicht erkannte Spiele lassen sich über **Spiel hinzufügen** aus einer EXE oder
 
 Die Dashboard-Liste „Zuletzt gespielt“ wird aus dieser lokalen Historie geladen und speichert dafür einen geprüften Startverweis. Dadurch muss Ghost Core beim App-Start nicht erneut alle Launcher-Verknüpfungen durchsuchen.
 
-Für Valorant, Roblox, Rocket League und erkannte Steam-Spiele kann Ghost Core zusätzlich Logos von den offiziellen Riot-/Roblox-Bildquellen bzw. dem Steam-CDN laden. Die URLs stammen aus festen Quellen; bei Steam wird nur die öffentliche App-ID des angezeigten Spiels in der Bildanfrage sichtbar. Spielpfade, Kontodaten und eine Bibliotheksliste werden nicht übertragen. Bilder werden auf 3 MB begrenzt, unter `app.getPath("userData")/artwork-cache` zwischengespeichert und bei Netzwerkfehlern durch lokale Grafiken oder das Ghost-Core-Icon ersetzt. Nicht unterstützte Spiele verwenden weiterhin lokale Artworks/EXE-Icons; es gibt keine Garantie für Online-Logos jedes Spiels.
+Für Valorant, Roblox, **ROB RUN (Steam-App-ID 4262460)**, Rocket League und erkannte Steam-Spiele kann Ghost Core zusätzlich Grafiken von den offiziellen Publisher-/Steam-Bildquellen laden. ROB RUN verwendet sein geprüftes Steam-Capsule-Bild; die allgemeinen Steam-Logo-Dateien für dieses Spiel existieren nicht. Bei Steam wird nur die öffentliche App-ID des angezeigten Spiels in der Bildanfrage sichtbar. Spielpfade, Kontodaten und eine Bibliotheksliste werden nicht übertragen. Bilder werden auf 3 MB begrenzt, unter `app.getPath("userData")/artwork-cache` zwischengespeichert und bei Netzwerkfehlern durch lokale Grafiken oder das Ghost-Core-Icon ersetzt. Nicht unterstützte Spiele verwenden weiterhin lokale Artworks/EXE-Icons; es gibt keine Garantie für Online-Logos jedes Spiels.
 
 Spiele lassen sich lokal umbenennen, mit einem manuell gewählten Bild versehen und bei manuellen Einträgen mit einer neuen EXE oder Verknüpfung verknüpfen. Einträge können aus der Ghost-Core-Bibliothek entfernt werden; installierte Dateien bleiben unberührt. Automatisch erkannte Spiele werden beim Entfernen ausgeblendet und können über „ausgeblendete Spiele wiederherstellen“ zurückgeholt werden.
 
@@ -160,7 +160,7 @@ Der Bereich **Game Mode** (`game-mode-service.js`) aktiviert ausschließlich gep
 
 ### Nutzung und Profile
 
-- **Automatische Aktivierung:** Wähle Spiele aus der lokalen Spielebibliothek aus. Sobald eines dieser Spiele über seinen gespeicherten EXE-Pfad erkannt wird, aktiviert Ghost Core Game Mode automatisch mit dem zugewiesenen oder globalen Profil. Die Automatik ist jederzeit abschaltbar.
+- **Automatische Aktivierung:** Wähle Spiele aus der lokalen Spielebibliothek aus. Ghost Core speichert den geprüften EXE-Pfad lokal und überwacht nur diese ausgewählten Pfade; installierte Spiele ohne direkten EXE-Pfad werden innerhalb ihres bekannten Installationsordners begrenzt nach einer eindeutig passenden Startdatei durchsucht. Die Erkennung prüft etwa einmal pro Sekunde, ohne bei jedem Durchlauf die gesamte Spielebibliothek oder Startmenü-Verknüpfungen neu einzulesen. Wenn keine eindeutige EXE gefunden wird, bleibt das Spiel unerkannt statt einen Launcher oder Anti-Cheat-Prozess als Spiel zu behandeln.
 - **Konflikterkennung:** Werden mehrere ausgewählte Spiele gleichzeitig erkannt, zeigt Ghost Core eine Warnung an und bleibt beim zuerst erkannten Spiel.
 - **Profile:**
   - **Mittel:** Aktiviert nur risikoarme Standardoptionen (`Windows-Spielmodus`, `Prozesspriorität „Über Normal“`).

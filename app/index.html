@@ -2809,7 +2809,7 @@ function gameModePage(){
               ${launcherLogo(item.launcher)}
               <div class="gm-game-item-info">
                 <b>${escapeHtml(item.name)}</b>
-                <small>${escapeHtml(item.launcher)}${runningIds.has(item.id)?" · Läuft gerade":""}</small>
+                <small>${escapeHtml(item.launcher)}${runningIds.has(item.id)?" · Läuft gerade":item.detectionReady?" · Erkennung bereit":" · Startdatei wird gesucht"}</small>
               </div>
               ${runningIds.has(item.id)?`<span class="gm-status-tag active">Erkannt</span>`:""}
               <select class="select" data-gm-game-profile="${escapeHtml(item.id)}" aria-label="Profil für ${escapeHtml(item.name)}">

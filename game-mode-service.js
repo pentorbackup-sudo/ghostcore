@@ -4,7 +4,8 @@ const path = require("path");
 const { execFile } = require("child_process");
 
 const HIGH_PERF_SCHEME_GUID = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
-const POLL_INTERVAL_MS = 5000;
+const POLL_INTERVAL_MS = 1000;
+const TARGET_RESOLUTION_INTERVAL_MS = 30000;
 const METRICS_CACHE_TTL_MS = 2500;
 const MAX_LOG_ENTRIES = 30;
 const MAX_SELECTED_GAMES = 100;
@@ -471,7 +472,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     autoActivate: true,
     profile: "balanced",
     options: defaultOptions(),
-    selectedGames: [], // [{ id, name, launcher, profile: "default"|"balanced"|"max"|"custom" }]
+    selectedGames: [], // [{ id, name, launcher, profile, exePath }]
     activeSnapshot: null,
   };
 
@@ -494,6 +495,8 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
 
   let pollTimer = null;
   let pollInFlight = false;
+  let lastTargetResolutionAt = 0;
+  let lastPollError = "";
   let transitionQueue = Promise.resolve();
   let prevCpuTotals = cpuTotals();
   let prevNetSample = null;
@@ -530,6 +533,9 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
             name: String(g.name || "Unbekanntes Spiel").slice(0, 120),
             launcher: String(g.launcher || "Manuell").slice(0, 40),
             profile: ["default", "balanced", "max", "custom"].includes(g.profile) ? g.profile : "default",
+            exePath: typeof g.exePath === "string" && isSafeExecutable(g.exePath) && fs.existsSync(g.exePath)
+              ? path.resolve(g.exePath)
+              : "",
           }))
         : [];
       store = {
@@ -595,10 +601,15 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
       optionDefs: OPTION_DEFS,
       profiles: Object.values(PROFILE_PRESETS),
       comingSoon: COMING_SOON_ITEMS,
-      selectedGames: store.selectedGames.map(item => ({ ...item })),
+      selectedGames: store.selectedGames.map(({ exePath, ...item }) => ({
+        ...item,
+        detectionReady: Boolean(exePath && isSafeExecutable(exePath) && fs.existsSync(exePath)),
+      })),
       selectedGamesCount: libraryGamesCount,
-      activeGame: state.activeGame ? { ...state.activeGame } : null,
-      detectedGames: state.detectedGames.map(item => ({ ...item })),
+      activeGame: state.activeGame
+        ? (({ exePath, ...game }) => game)(state.activeGame)
+        : null,
+      detectedGames: state.detectedGames.map(({ exePath, ...game }) => game),
       conflictWarning: state.conflictWarning,
       isAdmin: state.isAdmin,
       capabilities: { ...state.capabilities },
@@ -671,20 +682,28 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
       return [];
     }
     if (!library) return [];
-    let allGames = [];
-    try {
-      allGames = await library.list();
-    } catch {
-      return [];
+    const unresolved = store.selectedGames.filter(game =>
+      !game.exePath || !isSafeExecutable(game.exePath) || !fs.existsSync(game.exePath));
+    if (unresolved.length && Date.now() - lastTargetResolutionAt >= TARGET_RESOLUTION_INTERVAL_MS &&
+        typeof library.getGameModeTargets === "function") {
+      lastTargetResolutionAt = Date.now();
+      const targets = await library.getGameModeTargets(unresolved.map(game => game.id));
+      const targetById = new Map(targets.map(target => [target.id, target]));
+      let changed = false;
+      for (const game of unresolved) {
+        const target = targetById.get(game.id);
+        if (!target || !isSafeExecutable(target.exePath) || !fs.existsSync(target.exePath)) continue;
+        game.exePath = path.resolve(target.exePath);
+        changed = true;
+      }
+      if (changed) saveStore();
     }
-    const selectedIds = new Set(store.selectedGames.map(item => item.id));
-    const candidates = allGames
-      .filter(game => selectedIds.has(game.id) && game.status === "installed" && game.exePath && isSafeExecutable(game.exePath))
+    const candidates = store.selectedGames
+      .filter(game => game.exePath && isSafeExecutable(game.exePath) && fs.existsSync(game.exePath))
       .map(game => ({ id: game.id, exePath: path.resolve(game.exePath) }))
       .slice(0, 200);
     if (!candidates.length) return [];
 
-    const byId = new Map(allGames.map(game => [game.id, game]));
     const selectedById = new Map(store.selectedGames.map(item => [item.id, item]));
     const result = await runPowerShellJson(POWERSHELL_DETECT_GAMES, { games: candidates }, 12000);
     const matches = Array.isArray(result?.matches) ? result.matches : [];
@@ -692,10 +711,12 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     const detected = [];
     for (const m of matches) {
       if (!m || typeof m.id !== "string" || seenIds.has(m.id)) continue;
-      const g = byId.get(m.id);
+      const g = selectedById.get(m.id);
       if (!g) continue;
       const procName = path.basename(String(m.exePath || ""), ".exe").toLowerCase();
       if (BLOCKED_PROCESS_NAMES.has(procName)) continue;
+      if (!isSafeExecutable(String(m.exePath || "")) ||
+          normalizePath(m.exePath) !== normalizePath(g.exePath)) continue;
       seenIds.add(m.id);
       detected.push({
         id: g.id,
@@ -703,7 +724,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
         launcher: g.launcher,
         pid: Number(m.pid),
         exePath: path.resolve(String(m.exePath)),
-        profile: selectedById.get(g.id)?.profile || "default",
+        profile: g.profile || "default",
       });
     }
     return detected;
@@ -982,6 +1003,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     pollInFlight = true;
     try {
       const detected = await detectRunningSelectedGames();
+      lastPollError = "";
       state.detectedGames = detected;
 
       if (detected.length > 1) {
@@ -1014,8 +1036,13 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
         state.activeGame = null;
       }
       emitState();
-    } catch {
-      // Avoid noisy polling errors
+    } catch (error) {
+      const message = String(error?.message || error);
+      if (message !== lastPollError) {
+        lastPollError = message;
+        addLog("error", `Automatische Spielerkennung fehlgeschlagen: ${message}`);
+        emitState();
+      }
     } finally {
       pollInFlight = false;
     }
@@ -1035,7 +1062,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
 
     if (process.platform === "win32") {
       pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
-      setTimeout(() => { pollTick(); }, 1500);
+      void pollTick();
     }
     return getPublicState();
   }
@@ -1146,6 +1173,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     saveStore();
     addLog("info", `Automatische Aktivierung ${enabled ? "eingeschaltet" : "ausgeschaltet"}.`);
     emitState();
+    if (enabled) void pollTick();
     return getPublicState();
   }
 
@@ -1170,11 +1198,19 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     }
     store.selectedGames = [
       ...store.selectedGames,
-      { id: game.id, name: game.name, launcher: game.launcher, profile },
+      {
+        id: game.id,
+        name: game.name,
+        launcher: game.launcher,
+        profile,
+        exePath: isSafeExecutable(game.exePath) ? path.resolve(game.exePath) : "",
+      },
     ];
+    lastTargetResolutionAt = 0;
     saveStore();
     addLog("info", `Spiel für Game Mode hinzugefügt: ${game.name}.`);
     emitState();
+    void pollTick();
     return getPublicState();
   }
 
@@ -1182,6 +1218,7 @@ function createGameModeService({ app, getWindow, getGameLibrary }) {
     if (typeof gameId !== "string") throw new Error("Ungültige Spiel-ID.");
     const existing = store.selectedGames.find(item => item.id === gameId);
     store.selectedGames = store.selectedGames.filter(item => item.id !== gameId);
+    lastTargetResolutionAt = 0;
     saveStore();
     if (existing) addLog("info", `Spiel aus Game Mode entfernt: ${existing.name}.`);
     emitState();
