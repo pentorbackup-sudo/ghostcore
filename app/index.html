@@ -281,6 +281,17 @@
   .act .dot{width:8px;height:8px;border-radius:50%;background:var(--primary);margin-top:6px;flex-shrink:0;box-shadow:0 0 8px var(--primary)}
   .act .dot.dim{background:var(--line);box-shadow:none}
   .act small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+  .scan-list{display:flex;flex-direction:column}
+  .scan-entry{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .scan-entry:last-child{border-bottom:0}
+  .scan-entry small{display:block;color:var(--muted);font-size:11.5px;line-height:1.5;margin-top:3px}
+  .scan-badge{flex-shrink:0;font-size:10.5px;padding:3px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);white-space:nowrap}
+  .scan-badge.applied{color:#a7f3d0;border-color:rgba(167,243,208,.25)}
+  .scan-badge.recommended{color:var(--accent);border-color:rgba(196,181,253,.35)}
+  .scan-badge.optional{color:var(--text);border-color:#3a3152}
+  .scan-badge.unknown,.scan-badge.unmeasured,.scan-badge.error{color:var(--muted)}
+  .scan-note{font-size:11.5px;color:var(--muted);line-height:1.5;margin-top:12px}
+  .scan-actions{display:flex;align-items:center;gap:10px}
 
   /* Tweak pages */
   .stat-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
@@ -294,9 +305,9 @@
   .filter.active{background:var(--text);color:var(--bg);border-color:var(--text)}
   .tweaks{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
   .tweak{padding:18px;display:flex;gap:14px;align-items:flex-start;transition:border-color .2s, background .2s}
-  .tweak.on{border-color:rgba(139,92,246,.45);background:linear-gradient(180deg, rgba(139,92,246,.08), var(--panel-2))}
+  .tweak.applied{border-color:rgba(139,92,246,.45);background:linear-gradient(180deg, rgba(139,92,246,.08), var(--panel-2))}
   .tweak .ic{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:#0b0911;color:var(--muted);flex-shrink:0;transition:color .2s, background .2s}
-  .tweak.on .ic{background:var(--primary-soft);color:var(--accent)}
+  .tweak.applied .ic{background:var(--primary-soft);color:var(--accent)}
   .tweak .body{flex:1;min-width:0}
   .tweak h4{font-size:14px;font-weight:500;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .tweak p{font-size:12.5px;color:var(--muted);line-height:1.55;margin-top:4px}
@@ -429,12 +440,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Initialisiere Kernel-Module…</span><b id="sp-pct">0%</b></div>
   </div>
-  <div class="sp-foot mono">v4.2.0 · PREMIUM BUILD</div>
+  <div class="sp-foot mono">v4.2.2 · PREMIUM BUILD</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.2.0</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.2.2</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -556,7 +567,8 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
 <script>
-const state = { user:"", discordUsername:"", discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle", graphs:[] };
+const state = { user:"", discordUsername:"", discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle" };
+const systemScan = { status:"idle", result:null, error:null, promise:null };
 let authPending = false;
 let authCancelled = false;
 
@@ -907,7 +919,10 @@ async function restoreDiscordProfile(){
 }
 
 /* ---------- Nav ---------- */
-function activeCount(id){ const p=PAGES[id]; return p? p.tweaks.filter(t=>t.on).length+"/"+p.tweaks.length : "" }
+function activeCount(id){
+  const checked=systemScan.result?.checks.filter(check=>check.key.startsWith(`${id}:`))||[];
+  return checked.length?`${checked.filter(check=>check.status==="applied").length}/${checked.length}`:"";
+}
 function renderNav(){
   $("#nav").innerHTML = NAV.map(g=>`
     <div class="nav-group"><h6>${g.group}</h6>
@@ -919,7 +934,7 @@ function renderNav(){
 }
 
 function go(id){
-  state.page=id; state.filter="Alle"; state.graphs=[];
+  state.page=id; state.filter="Alle";
   renderNav();
   const c=$("#content"); c.scrollTop=0;
   if(id==="dashboard") c.innerHTML=dashboard();
@@ -930,22 +945,101 @@ function go(id){
   icons(); bind(id);
 }
 
+function formatBytes(bytes){
+  if(!Number.isFinite(Number(bytes))||Number(bytes)<0) return "Unbekannt";
+  const units=["B","KB","MB","GB","TB"];
+  let value=Number(bytes), unit=0;
+  while(value>=1024&&unit<units.length-1){value/=1024;unit++}
+  return `${value.toFixed(unit===0?0:1)} ${units[unit]}`;
+}
+function scanStatusLabel(status){
+  return ({applied:"Erkannt",recommended:"Vorschlag",optional:"Optional",unknown:"Unbekannt",unmeasured:"Nicht geprüft",error:"Fehler",scanning:"Scan läuft"})[status]||"Unbekannt";
+}
+function scanEntry(title,detail,label,status){
+  return `<div class="scan-entry"><div>${escapeHtml(title)}<small>${escapeHtml(detail)}</small></div><span class="scan-badge ${status}">${escapeHtml(label)}</span></div>`;
+}
+function tweakScanStatus(category,index){
+  if(systemScan.result){
+    return systemScan.result.checks.find(check=>check.key===`${category}:${index}`)||
+      {status:"unmeasured",title:"Nicht automatisch geprüft",detail:"Für diesen Eintrag gibt es noch keine zuverlässige automatische Erkennung."};
+  }
+  if(systemScan.status==="scanning"||systemScan.status==="idle"){
+    return {status:"scanning",title:"Scan läuft",detail:"Der Status wird beim Systemscan ermittelt."};
+  }
+  return {status:"error",title:"Scan fehlgeschlagen",detail:systemScan.error||"Es liegt kein Scan-Ergebnis vor."};
+}
+function refreshCurrentScanPage(){
+  const content=$("#content");
+  if(!content) return;
+  const page=state.page;
+  if(page!=="dashboard"&&!PAGES[page]) return;
+  const scrollTop=content.scrollTop;
+  content.innerHTML=page==="dashboard"?dashboard():tweakPage(page);
+  content.scrollTop=scrollTop;
+  renderNav(); icons(); bind(page);
+}
+async function runSystemScan(){
+  if(!window.ghostSystem){
+    systemScan.status="error";
+    systemScan.error="Der lokale Windows-Scan ist nur in der Desktop-App verfügbar.";
+    refreshCurrentScanPage();
+    return;
+  }
+  if(systemScan.status==="scanning"&&systemScan.promise) return systemScan.promise;
+  systemScan.status="scanning"; systemScan.error=null; systemScan.result=null;
+  refreshCurrentScanPage();
+  systemScan.promise=(async()=>{
+    try{
+      systemScan.result=await window.ghostSystem.scanSystem();
+      systemScan.status="complete";
+    }catch(error){
+      systemScan.error=error.message||"Unbekannter Fehler beim Systemscan.";
+      systemScan.status="error";
+    }finally{
+      systemScan.promise=null;
+      refreshCurrentScanPage();
+    }
+  })();
+  return systemScan.promise;
+}
+
 /* ---------- Dashboard ---------- */
 function dashboard(){
-  const all=Object.values(PAGES).flatMap(p=>p.tweaks);
-  const on=all.filter(t=>t.on).length;
-  const score=Math.round(52+on/all.length*46);
   const C=2*Math.PI*64;
-  const metric=(id,label,icon,val,unit)=>`
-    <div class="card metric"><div class="top">${label}<i data-lucide="${icon}"></i></div>
-    <div class="num mono" id="m-${id}">${val}<small>${unit}</small></div><canvas id="g-${id}" aria-hidden="true"></canvas></div>`;
+  const result=systemScan.result;
+  const scanned=result?.system;
+  const score=result?.score.value;
+  const offset=score===null||score===undefined?C:C*(1-score/100);
+  const measured=result?.checks.filter(check=>check.status!=="unknown").length||0;
+  const applied=result?.checks.filter(check=>check.status==="applied").length||0;
+  const systemRows=[
+    ["cpu","Prozessor",scanned?`${scanned.cpuName}${scanned.cpuCores?` · ${scanned.cpuCores} Kerne/${scanned.cpuThreads} Threads`:""}`:"Scan läuft …"],
+    ["monitor","Grafikkarte",scanned?.gpus.length?scanned.gpus.join(", "):"Nicht erkannt"],
+    ["memory-stick","Arbeitsspeicher",scanned?`${formatBytes(scanned.memory.totalBytes)} gesamt · ${formatBytes(scanned.memory.freeBytes)} frei`:"Scan läuft …"],
+    ["hard-drive","Systemlaufwerk",scanned?.systemDrive?`${formatBytes(scanned.systemDrive.freeBytes)} frei von ${formatBytes(scanned.systemDrive.sizeBytes)}`:"Nicht erkannt"],
+    ["rocket","Autostart",scanned?`${scanned.startupCount ?? "?"} Einträge`:"Scan läuft …"],
+    ["app-window","Windows",scanned?`${scanned.osName} ${scanned.osVersion} (Build ${scanned.osBuild})`:"Scan läuft …"],
+  ];
+  const recommendationMarkup=result
+    ? result.recommendations.length
+      ? result.recommendations.slice(0,6).map(item=>scanEntry(item.title,item.detail,"Vorschlag","recommended")).join("")
+      : scanEntry("Keine Auffälligkeiten bei den Messwerten","Für die erfassten Bereiche gibt es derzeit keine konkreten Vorschläge.","In Ordnung","applied")
+    : systemScan.status==="error"
+      ? scanEntry("Systemscan fehlgeschlagen",systemScan.error,"Fehler","error")
+      : scanEntry("Systemscan läuft","Die lokalen Windows-Einstellungen werden nur gelesen.","Wird geprüft","unknown");
+  const checkMarkup=result
+    ? result.checks.slice(0,8).map(check=>scanEntry(check.title,check.detail,scanStatusLabel(check.status),check.status)).join("")
+    : scanEntry("Erkennungsstatus",systemScan.error||"Die Ergebnisse erscheinen hier, sobald der Scan fertig ist.",systemScan.status==="error"?"Fehler":"Wird geprüft",systemScan.status==="error"?"error":"unknown");
+  const scanStatus=result
+    ? `${measured} Einstellungen erkannt · ${applied} Zielwerte bereits gesetzt`
+    : systemScan.status==="error" ? "Scan fehlgeschlagen" : "Scan läuft";
   return `<div class="page">
     <div class="page-head"><div>
       <div class="crumb"><i data-lucide="home"></i>Übersicht</div>
       <h2>Willkommen, ${escapeHtml(state.user)}</h2>
-      <p>Dein System läuft stabil. ${all.length-on} weitere Optimierungen sind verfügbar.</p>
+      <p>${escapeHtml(scanStatus)}. Der Scan ändert keine Windows-Einstellungen.</p>
     </div><div class="head-actions">
-      <button class="btn btn-ghost btn-sm" data-go="backup"><i data-lucide="history"></i>Wiederherstellen</button>
+      <button class="btn btn-ghost btn-sm" id="scan-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Scan läuft":"Erneut scannen"}</button>
     </div></div>
 
     <div class="dash-grid">
@@ -953,143 +1047,80 @@ function dashboard(){
         <div class="score">
           <svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="64" fill="none" stroke="#221d31" stroke-width="10"/>
           <circle id="ring" cx="75" cy="75" r="64" fill="none" stroke="#8b5cf6" stroke-width="10" stroke-linecap="round"
-            stroke-dasharray="${C}" stroke-dashoffset="${C}" style="transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 8px rgba(139,92,246,.7))"/></svg>
-          <div class="val"><b class="mono" id="score-val">0</b><span>Ghost Score</span></div>
+            stroke-dasharray="${C}" stroke-dashoffset="${offset}" style="transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 8px rgba(139,92,246,.7))"/></svg>
+          <div class="val"><b class="mono">${score===null||score===undefined?"—":score}</b><span>System-Score</span></div>
         </div>
         <div style="flex:1;min-width:0">
-          <h3>Ein Klick. <em>Volle Leistung.</em></h3>
-          <p>Wendet alle empfohlenen, sicheren Tweaks an und erstellt vorher automatisch einen Wiederherstellungspunkt.</p>
-          <button class="btn btn-primary" id="optimize"><i data-lucide="zap"></i>Jetzt optimieren</button>
-          <div class="progress" id="prog"><i></i></div>
-          <div class="progress-label mono" id="prog-label"></div>
+          <h3>${score===null||score===undefined?"System wird geprüft":"Systemstatus"} <em>${score===null||score===undefined?"":"· "+score+"/100"}</em></h3>
+          <p>${escapeHtml(result?.score.note||"Der lokale Scan liest Systemdaten und bekannte Einstellungen. Es werden keine Tweaks angewendet.")}</p>
+          <div class="scan-note">${result?`Scan abgeschlossen: ${escapeHtml(new Date(result.scannedAt).toLocaleString())} · Messabdeckung ${result.score.factorsMeasured}/${result.score.factorsTotal} Score-Faktoren`:"Der Scan läuft lokal und kann einige Sekunden dauern."}</div>
         </div>
       </div>
 
       <div class="card sysinfo">
-        <div class="card-title"><b>System</b><span class="mono">DESKTOP-GHOST</span></div>
-        ${[["cpu","Prozessor","AMD Ryzen 7 7800X3D"],["monitor","Grafikkarte","NVIDIA RTX 4080 Super"],["memory-stick","Arbeitsspeicher","32 GB DDR5-6000"],["hard-drive","Speicher","2 TB NVMe Gen4"],["app-window","System","Windows 11 Pro 24H2"]]
-          .map(s=>`<div class="spec"><div class="ic"><i data-lucide="${s[0]}"></i></div><div><small>${s[1]}</small><b>${s[2]}</b></div></div>`).join("")}
+        <div class="card-title"><b>Erkannte Systemdaten</b><span class="mono">${result?"LOKAL":"—"}</span></div>
+        ${systemRows.map(row=>`<div class="spec"><div class="ic"><i data-lucide="${row[0]}"></i></div><div><small>${row[1]}</small><b>${escapeHtml(row[2])}</b></div></div>`).join("")}
       </div>
 
-      ${metric("cpu","CPU-Auslastung","cpu",18,"%")}
-      ${metric("ram","Arbeitsspeicher","memory-stick",41,"%")}
-      ${metric("gpu","GPU-Temperatur","thermometer",54,"°C")}
-      ${metric("ping","Ping","wifi",14,"ms")}
-
       <div class="card quick">
-        <div class="card-title"><b>Schnellzugriff</b><span>Beliebte Kategorien</span></div>
-        <div class="quick-grid">
-          ${[["gamepad-2","Gaming","FPS & Frametimes","gaming"],["wifi","Netzwerk","Ping & Stabilität","network"],["sparkles","Cleaner","Junk entfernen","cleaner"],["shield","Datenschutz","Telemetrie stoppen","privacy"],["package","Debloat","Bloatware löschen","debloat"],["monitor","GPU","Treiber-Tuning","gpu"]]
-            .map(q=>`<button class="q" data-go="${q[3]}"><div class="ic"><i data-lucide="${q[0]}"></i></div><div><b>${q[1]}</b><span style="display:block">${q[2]}</span></div></button>`).join("")}
-        </div>
+        <div class="card-title"><b>Vorschläge</b><span>${result?`${result.recommendations.length} gefunden`:"Wird ermittelt"}</span></div>
+        <div class="scan-list">${recommendationMarkup}</div>
+        <p class="scan-note">Vorschläge sind Hinweise, keine automatischen Änderungen. Prüfe die Auswirkungen vor jeder manuellen Anpassung.</p>
       </div>
 
       <div class="card activity">
-        <div class="card-title"><b>Aktivität</b><span>Heute</span></div>
-        ${[["Discord verbunden",`Angemeldet als ${escapeHtml(state.user)}`,""],["Gaming-Profil angewendet","3 Tweaks · vor 2 Std.",""],["Wiederherstellungspunkt erstellt","Automatisch · vor 2 Std.","dim"],["2,4 GB Junk entfernt","Cleaner · gestern","dim"],["Treiber-Update gefunden","NVIDIA 566.36","dim"]]
-          .map(a=>`<div class="act"><span class="dot ${a[2]}"></span><div>${a[0]}<small>${a[1]}</small></div></div>`).join("")}
+        <div class="card-title"><b>Erkannte Einstellungen</b><span>${result?`${measured} geprüft`:"Wird ermittelt"}</span></div>
+        <div class="scan-list">${checkMarkup}</div>
+        <p class="scan-note">Nicht alle Tweaks lassen sich zuverlässig automatisch erkennen. Nicht geprüfte Einträge werden nicht als angewendet gewertet.</p>
       </div>
     </div></div>`;
 }
-
-function animateScore(){
-  const all=Object.values(PAGES).flatMap(p=>p.tweaks);
-  const score=Math.round(52+all.filter(t=>t.on).length/all.length*46);
-  const ring=$("#ring"); if(!ring) return;
-  const C=2*Math.PI*64;
-  requestAnimationFrame(()=>ring.style.strokeDashoffset = C*(1-score/100));
-  const el=$("#score-val"); const from=+el.textContent||0; const t0=performance.now();
-  (function tick(t){ const k=Math.min(1,(t-t0)/1200); el.textContent=Math.round(from+(score-from)*(1-Math.pow(1-k,3))); if(k<1) requestAnimationFrame(tick) })(t0);
-}
-
-/* graphs */
-function initGraphs(){
-  const cfg={cpu:[18,5,100,"%"],ram:[41,2,100,"%"],gpu:[54,2,90,"°C"],ping:[14,3,60,"ms"]};
-  state.graphs = Object.entries(cfg).map(([id,[base,vol,max,unit]])=>{
-    const cv=$("#g-"+id); const data=Array.from({length:40},()=>base+(Math.random()-.5)*vol*2);
-    return {id,cv,data,base,vol,max,unit};
-  });
-  drawGraphs();
-}
-function drawGraphs(){
-  state.graphs.forEach(g=>{
-    if(!g.cv.isConnected) return;
-    const dpr=window.devicePixelRatio||1, w=g.cv.clientWidth, h=g.cv.clientHeight;
-    if(g.cv.width!==w*dpr){g.cv.width=w*dpr;g.cv.height=h*dpr}
-    const x=g.cv.getContext("2d"); x.setTransform(dpr,0,0,dpr,0,0); x.clearRect(0,0,w,h);
-    const lo=Math.min(...g.data)-g.vol, hi=Math.max(...g.data)+g.vol;
-    const pts=g.data.map((v,i)=>[i/(g.data.length-1)*w, h-((v-lo)/(hi-lo))*(h-6)-3]);
-    const grad=x.createLinearGradient(0,0,0,h); grad.addColorStop(0,"rgba(139,92,246,.35)"); grad.addColorStop(1,"rgba(139,92,246,0)");
-    x.beginPath(); pts.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py)); x.lineTo(w,h); x.lineTo(0,h); x.fillStyle=grad; x.fill();
-    x.beginPath(); pts.forEach(([px,py],i)=>i?x.lineTo(px,py):x.moveTo(px,py)); x.strokeStyle="#8b5cf6"; x.lineWidth=1.6; x.stroke();
-    const [lx,ly]=pts[pts.length-1]; x.beginPath(); x.arc(lx-2,ly,3,0,7); x.fillStyle="#c4b5fd"; x.fill();
-  });
-}
-setInterval(()=>{
-  if(state.page!=="dashboard"||!state.graphs.length) return;
-  state.graphs.forEach(g=>{
-    let v=g.data[g.data.length-1]+(Math.random()-.5)*g.vol*2;
-    v=v+(g.base-v)*.15; v=Math.max(1,Math.min(g.max,v));
-    g.data.push(v); g.data.shift();
-    const el=$("#m-"+g.id); if(el) el.innerHTML=`${Math.round(v)}<small>${g.unit}</small>`;
-  });
-  drawGraphs();
-},900);
-window.addEventListener("resize",drawGraphs);
 
 /* ---------- Tweak page ---------- */
 const RISK={safe:["Sicher","safe"],mid:["Moderat","mid"],adv:["Experte","adv"]};
 function tweakPage(id){
   const p=PAGES[id]; const crumbGroup=NAV.find(g=>g.items.some(i=>i.id===id)).group;
-  const on=p.tweaks.filter(t=>t.on).length;
-  const safe=p.tweaks.filter(t=>t.risk==="safe").length;
+  const checks=p.tweaks.map((_,i)=>tweakScanStatus(id,i));
+  const measurable=checks.filter(check=>check.status!=="unknown"&&check.status!=="unmeasured"&&check.status!=="scanning"&&check.status!=="error").length;
+  const applied=checks.filter(check=>check.status==="applied").length;
+  const recommendations=checks.filter(check=>check.status==="recommended").length;
+  const notChecked=p.tweaks.length-measurable;
   return `<div class="page">
     <div class="page-head"><div>
       <div class="crumb">${crumbGroup}<i data-lucide="chevron-right"></i>${p.title}</div>
       <h2>${p.title}</h2><p>${p.desc}</p>
     </div><div class="head-actions">
-      <button class="btn btn-ghost btn-sm" id="reset-all"><i data-lucide="rotate-ccw"></i>Zurücksetzen</button>
-      <button class="btn btn-primary btn-sm" id="apply-all"><i data-lucide="check-check"></i>Alle sicheren anwenden</button>
+      <button class="btn btn-ghost btn-sm" id="scan-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Scan läuft":"System erneut scannen"}</button>
     </div></div>
     <div class="stat-strip">
-      <div class="card stat"><small>Aktiv</small><b class="mono" id="st-on">${on}/${p.tweaks.length}</b><div class="bar"><i id="st-bar" style="width:${on/p.tweaks.length*100}%"></i></div></div>
-      <div class="card stat"><small>Sichere Tweaks</small><b class="mono">${safe}</b></div>
-      <div class="card stat"><small>Neustart nötig</small><b class="mono" id="st-reboot">${on?"Ja":"Nein"}</b></div>
-      <div class="card stat"><small>Backup</small><b style="font-size:16px;margin-top:8px;display:flex;align-items:center;gap:6px"><i data-lucide="shield-check" style="color:var(--accent)"></i>Aktiv</b></div>
+      <div class="card stat"><small>Als angewendet erkannt</small><b class="mono">${applied}</b><div class="bar"><i style="width:${measurable?applied/measurable*100:0}%"></i></div></div>
+      <div class="card stat"><small>Messbar</small><b class="mono">${measurable}/${p.tweaks.length}</b></div>
+      <div class="card stat"><small>Vorschläge</small><b class="mono">${recommendations}</b></div>
+      <div class="card stat"><small>Nicht geprüft</small><b class="mono">${notChecked}</b></div>
     </div>
-    <div class="filters" role="tablist">${["Alle","Sicher","Moderat","Experte","Aktiv"].map(f=>`<button class="filter ${f===state.filter?"active":""}" data-f="${f}" role="tab" aria-selected="${f===state.filter}">${f}</button>`).join("")}</div>
+    <div class="filters" role="tablist">${["Alle","Sicher","Moderat","Experte","Aktiv"].map(f=>`<button class="filter ${f===state.filter?"active":""}" data-f="${f}" role="tab" aria-selected="${f===state.filter}">${f==="Aktiv"?"Erkannt":f}</button>`).join("")}</div>
     <div class="tweaks" id="tweaks">${tweakCards(id)}</div>
+    <p class="scan-note">Der Scan liest nur. Für nicht zuverlässig erkennbare Einstellungen wird kein Status behauptet.</p>
   </div>`;
 }
 function tweakCards(id){
   const q=($("#search")?.value||"").toLowerCase();
-  return PAGES[id].tweaks.map((t,i)=>({t,i})).filter(({t})=>{
+  return PAGES[id].tweaks.map((t,i)=>({t,scan:tweakScanStatus(id,i)})).filter(({t,scan})=>{
     if(q && !(t.n+t.d).toLowerCase().includes(q)) return false;
     if(state.filter==="Alle") return true;
-    if(state.filter==="Aktiv") return t.on;
+    if(state.filter==="Aktiv") return scan.status==="applied";
     return RISK[t.risk][0]===state.filter;
-  }).map(({t,i})=>`
-    <div class="card tweak ${t.on?"on":""}">
+  }).map(({t,i,scan})=>`
+    <div class="card tweak ${scan.status==="applied"?"applied":""}">
       <div class="ic"><i data-lucide="${t.i}"></i></div>
       <div class="body"><h4>${t.n}</h4><p>${t.d}</p>
-        <div class="meta"><span class="tag ${RISK[t.risk][1]}">${RISK[t.risk][0]}</span><span class="tag">${t.gain}</span></div></div>
-      <button class="switch" role="switch" aria-checked="${t.on}" aria-label="${t.n}" data-i="${i}"></button>
+        <div class="meta"><span class="tag ${RISK[t.risk][1]}">${RISK[t.risk][0]}</span><span class="tag">${t.gain}</span><span class="scan-badge ${scan.status}" title="${escapeHtml(scan.detail)}">${scanStatusLabel(scan.status)}</span></div></div>
     </div>`).join("") || `<p style="color:var(--muted);font-size:14px">Keine Tweaks gefunden.</p>`;
 }
 function refreshTweaks(id){
-  $("#tweaks").innerHTML=tweakCards(id); icons();
-  const p=PAGES[id], on=p.tweaks.filter(t=>t.on).length;
-  $("#st-on").textContent=`${on}/${p.tweaks.length}`; $("#st-bar").style.width=on/p.tweaks.length*100+"%";
-  $("#st-reboot").textContent=on?"Ja":"Nein";
-  document.querySelectorAll(".nav-item").forEach(n=>{ if(n.dataset.id===id) n.querySelector(".count").textContent=activeCount(id) });
-  bindSwitches(id);
-}
-function bindSwitches(id){
-  document.querySelectorAll(".switch[data-i]").forEach(s=>s.onclick=()=>{
-    const t=PAGES[id].tweaks[+s.dataset.i]; t.on=!t.on;
-    toast(`${t.n} ${t.on?"aktiviert":"deaktiviert"}`, t.on?"check-circle-2":"circle-off");
-    refreshTweaks(id);
-  });
+  const content=$("#content"), scrollTop=content.scrollTop;
+  content.innerHTML=tweakPage(id); content.scrollTop=scrollTop;
+  icons(); bind(id);
 }
 
 /* ---------- Cleaner ---------- */
@@ -1147,21 +1178,7 @@ function settings(){
 function bind(id){
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
   if(id==="dashboard"){
-    initGraphs(); animateScore();
-    $("#optimize").onclick=e=>{
-      const btn=e.currentTarget; btn.disabled=true;
-      const prog=$("#prog"), lab=$("#prog-label"); prog.style.display=lab.style.display="block";
-      const msgs=["Wiederherstellungspunkt wird erstellt…","Energieplan wird angewendet…","Netzwerk-Stack wird optimiert…","Dienste werden konfiguriert…","Gaming-Profil wird aktiviert…","Fertig"];
-      let k=0; const iv=setInterval(()=>{
-        k+=4; prog.firstElementChild.style.width=Math.min(k,100)+"%";
-        lab.textContent=msgs[Math.min(msgs.length-1,Math.floor(k/20))]+"  "+Math.min(k,100)+"%";
-        if(k>=100){ clearInterval(iv);
-          Object.values(PAGES).forEach(p=>p.tweaks.forEach(t=>{ if(t.risk==="safe") t.on=true }));
-          renderNav(); animateScore(); btn.disabled=false; btn.innerHTML='<i data-lucide="check"></i>Optimiert'; icons();
-          toast("Alle sicheren Tweaks angewendet","zap");
-        }
-      },90);
-    };
+    $("#scan-again")?.addEventListener("click",runSystemScan);
   } else if(id==="cleaner"){
     document.querySelectorAll("[data-c]").forEach(s=>s.onclick=()=>s.setAttribute("aria-checked", s.getAttribute("aria-checked")!=="true"));
     $("#clean-btn").onclick=e=>{
@@ -1191,11 +1208,9 @@ function bind(id){
       }
     };
   } else {
-    bindSwitches(id);
     document.querySelectorAll(".filter").forEach(f=>f.onclick=()=>{ state.filter=f.dataset.f;
       document.querySelectorAll(".filter").forEach(x=>{x.classList.toggle("active",x===f);x.setAttribute("aria-selected",x===f)}); refreshTweaks(id) });
-    $("#apply-all").onclick=()=>{ PAGES[id].tweaks.forEach(t=>{ if(t.risk==="safe") t.on=true }); refreshTweaks(id); toast(`${PAGES[id].title}: sichere Tweaks angewendet`,"zap") };
-    $("#reset-all").onclick=()=>{ PAGES[id].tweaks.forEach(t=>t.on=false); refreshTweaks(id); toast(`${PAGES[id].title} zurückgesetzt`,"rotate-ccw") };
+    $("#scan-again")?.addEventListener("click",runSystemScan);
   }
 }
 
@@ -1212,6 +1227,7 @@ if(window.ghostWindow){
 }
 
 icons();
+if(window.ghostSystem) runSystemScan();
 if(window.ghostAuth) restoreDiscordProfile();
 </script>
 </body>

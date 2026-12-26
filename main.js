@@ -2,8 +2,10 @@ const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("ele
 const { createClient } = require("@supabase/supabase-js");
 const WebSocket = require("ws");
 const { autoUpdater } = require("electron-updater");
+const { execFile } = require("child_process");
 const fs = require("fs");
 const http = require("http");
+const os = require("os");
 const path = require("path");
 
 const OAUTH_PORT = 43821;
@@ -13,6 +15,342 @@ const DISCORD_USER_ID_PATTERN = /^\d{17,20}$/;
 const pendingAuthorizations = new Map();
 let supabase;
 let mainWindow;
+let updateWindow;
+let systemScanInFlight;
+let updateCheckInProgress = false;
+let allowUpdateWindowClose = false;
+let updaterState = {
+  status: "checking",
+  version: "",
+  releaseNotes: "Release Notes werden geprüft.",
+  progress: 0,
+  error: "",
+};
+
+const WINDOWS_SCAN_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+
+function Read-RegistryValue {
+  param([string]$Path, [string]$Name)
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  $entry = Get-ItemProperty -LiteralPath $Path -ErrorAction Stop
+  $property = $entry.PSObject.Properties[$Name]
+  if ($null -eq $property) { return $null }
+  return $property.Value
+}
+
+$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
+$gpus = @(Get-CimInstance -ClassName Win32_VideoController | ForEach-Object { $_.Name } | Where-Object { $_ })
+$drive = Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' |
+  Where-Object { $_.DeviceID -eq $env:SystemDrive } | Select-Object -First 1
+$startupCount = @(Get-CimInstance -ClassName Win32_StartupCommand).Count
+$services = @(Get-CimInstance -ClassName Win32_Service -Filter "Name='SysMain' OR Name='WSearch' OR Name='Spooler' OR Name='bthserv' OR Name='lfsvc' OR Name='Fax' OR Name='RemoteRegistry' OR Name='XblAuthManager' OR Name='XblGameSave' OR Name='XboxNetApiSvc' OR Name='XboxGipSvc'" |
+  Select-Object Name, State, StartMode)
+$driveInfo = $null
+if ($drive) {
+  $driveInfo = [ordered]@{
+    name = $drive.DeviceID
+    sizeBytes = [double]$drive.Size
+    freeBytes = [double]$drive.FreeSpace
+  }
+}
+
+[ordered]@{
+  system = [ordered]@{
+    osName = $os.Caption
+    osVersion = $os.Version
+    osBuild = $os.BuildNumber
+    cpuName = $cpu.Name
+    cpuCores = $cpu.NumberOfCores
+    cpuThreads = $cpu.NumberOfLogicalProcessors
+    gpus = $gpus
+    systemDrive = $driveInfo
+    startupCount = $startupCount
+    services = $services
+  }
+  settings = [ordered]@{
+    gameModeAllowed = Read-RegistryValue 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode'
+    autoGameModeEnabled = Read-RegistryValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
+    gameDvrEnabled = Read-RegistryValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled'
+    appCaptureEnabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled'
+    gpuScheduling = Read-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode'
+    mouseSpeed = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseSpeed'
+    mouseThreshold1 = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold1'
+    mouseThreshold2 = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold2'
+    menuShowDelay = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'MenuShowDelay'
+    advertisingIdEnabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled'
+    hiberbootEnabled = Read-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled'
+    telemetry = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
+    activityFeed = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableActivityFeed'
+    publishUserActivities = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'PublishUserActivities'
+    uploadUserActivities = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'UploadUserActivities'
+    searchSuggestionsDisabled = Read-RegistryValue 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions'
+    explorerLaunchTo = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'LaunchTo'
+    classicContextMenu = Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+  }
+} | ConvertTo-Json -Compress -Depth 6
+`;
+
+function numericValue(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function makeScanCheck(key, title, values, isApplied, statusWhenNotApplied = "optional", detailWhenNotApplied = "Diese Einstellung entspricht nicht dem geprüften Zielwert.") {
+  if (values.some(value => value === null || value === undefined)) {
+    return { key, title, status: "unknown", detail: "Windows stellt für diese Einstellung keinen eindeutigen Wert bereit." };
+  }
+  return isApplied(values)
+    ? { key, title, status: "applied", detail: "Der geprüfte Zielwert ist gesetzt." }
+    : { key, title, status: statusWhenNotApplied, detail: detailWhenNotApplied };
+}
+
+function buildSystemScan(inventory) {
+  const rawSystem = inventory.system || {};
+  const settings = inventory.settings || {};
+  const totalMemoryBytes = os.totalmem();
+  const freeMemoryBytes = os.freemem();
+  const systemDrive = rawSystem.systemDrive || null;
+  const serviceRows = Array.isArray(rawSystem.services)
+    ? rawSystem.services
+    : rawSystem.services ? [rawSystem.services] : [];
+  const serviceByName = name => serviceRows.find(service => service.Name === name) || null;
+  const registryNumber = name => numericValue(settings[name]);
+  const checks = [];
+  const addCheck = (key, title, names, test, notAppliedStatus, notAppliedDetail) => {
+    const values = names.map(registryNumber);
+    checks.push(makeScanCheck(key, title, values, test, notAppliedStatus, notAppliedDetail));
+  };
+  const serviceCheck = (key, title, names, test, detail) => {
+    const services = names.map(serviceByName);
+    if (services.some(service => !service)) {
+      checks.push({ key, title, status: "unknown", detail: "Der zugehörige Windows-Dienst ist auf diesem System nicht eindeutig vorhanden." });
+      return;
+    }
+    const applied = test(services);
+    checks.push({
+      key, title, status: applied ? "applied" : "optional",
+      detail: applied ? "Der geprüfte Dienststatus entspricht dem Zielwert." : detail,
+    });
+  };
+
+  addCheck(
+    "gaming:0", "Windows Game Mode",
+    ["gameModeAllowed", "autoGameModeEnabled"],
+    values => values.every(value => value === 1),
+    "recommended", "Der Spielmodus ist nicht eindeutig aktiviert. Prüfe ihn in Windows unter Einstellungen → Gaming → Spielmodus.",
+  );
+  addCheck(
+    "gaming:2", "Game DVR / Game Bar",
+    ["gameDvrEnabled", "appCaptureEnabled"],
+    values => values.every(value => value === 0),
+    "optional", "Aufnahmen sind möglicherweise aktiviert. Nur ändern, wenn du Game Bar-Aufnahmen nicht nutzt.",
+  );
+  checks.push((() => {
+    const value = registryNumber("gpuScheduling");
+    if (value === null) return { key: "gpu:0", title: "Hardware-GPU-Scheduling", status: "unknown", detail: "Windows stellt keinen expliziten Scheduling-Wert bereit." };
+    if (value === 2) return { key: "gpu:0", title: "Hardware-GPU-Scheduling", status: "applied", detail: "Der Registry-Wert steht explizit auf aktiviert." };
+    return { key: "gpu:0", title: "Hardware-GPU-Scheduling", status: "optional", detail: "Windows verwendet einen anderen oder den Standardwert; die optimale Einstellung hängt von GPU und Treiber ab." };
+  })());
+  addCheck(
+    "input:0", "Mausbeschleunigung",
+    ["mouseSpeed", "mouseThreshold1", "mouseThreshold2"],
+    values => values.every(value => value === 0),
+    "optional", "Mausbeschleunigung ist aktiv. Das Abschalten ist eine persönliche Präferenz, besonders bei kompetitiven Spielen.",
+  );
+  addCheck(
+    "registry:0", "Menüverzögerung",
+    ["menuShowDelay"],
+    values => values[0] === 0,
+    "optional", "Die Windows-Menüverzögerung ist nicht auf 0 ms gesetzt; das ist eine reine Komforteinstellung.",
+  );
+  addCheck(
+    "privacy:1", "Werbe-ID",
+    ["advertisingIdEnabled"],
+    values => values[0] === 0,
+    "recommended", "Die Windows-Werbe-ID ist nicht deaktiviert. Du kannst sie unter Einstellungen → Datenschutz & Sicherheit ausschalten.",
+  );
+  addCheck(
+    "power:1", "Schnellstart",
+    ["hiberbootEnabled"],
+    values => values[0] === 0,
+    "optional", "Windows-Schnellstart ist aktiviert. Das ist nicht grundsätzlich problematisch und bleibt deine Entscheidung.",
+  );
+  addCheck(
+    "privacy:0", "Telemetrie-Richtlinie",
+    ["telemetry"],
+    values => values[0] === 0,
+    "optional", "Es ist keine minimale Telemetrie-Richtlinie erkannt. Die möglichen Werte hängen von deiner Windows-Edition ab.",
+  );
+  addCheck(
+    "privacy:3", "Aktivitätsverlauf",
+    ["activityFeed", "publishUserActivities", "uploadUserActivities"],
+    values => values.every(value => value === 0),
+    "optional", "Mindestens ein Aktivitätsverlauf-Wert ist nicht explizit deaktiviert.",
+  );
+  addCheck(
+    "windows:1", "Websuche im Startmenü",
+    ["searchSuggestionsDisabled"],
+    values => values[0] === 1,
+    "optional", "Windows-Suchvorschläge sind nicht per Richtlinie deaktiviert.",
+  );
+  addCheck(
+    "windows:5", "Explorer-Startansicht",
+    ["explorerLaunchTo"],
+    values => values[0] === 1,
+    "optional", "Der Explorer startet nicht explizit mit „Dieser PC“.",
+  );
+  const classicMenu = settings.classicContextMenu;
+  checks.push(classicMenu === true
+    ? { key: "windows:2", title: "Klassisches Kontextmenü", status: "applied", detail: "Der bekannte Registry-Schlüssel für das klassische Menü ist vorhanden." }
+    : classicMenu === false
+      ? { key: "windows:2", title: "Klassisches Kontextmenü", status: "optional", detail: "Der Registry-Schlüssel für das klassische Menü ist nicht vorhanden." }
+      : { key: "windows:2", title: "Klassisches Kontextmenü", status: "unknown", detail: "Der Windows-Status konnte nicht gelesen werden." });
+  serviceCheck(
+    "performance:4", "SysMain / Superfetch",
+    ["SysMain"], services => services[0].StartMode === "Disabled",
+    "SysMain läuft mit einem anderen Starttyp. Das Abschalten wird nicht pauschal empfohlen.",
+  );
+  serviceCheck(
+    "services:0", "Windows Search Indexer",
+    ["WSearch"], services => services[0].StartMode === "Manual",
+    "Der Suchdienst verwendet einen anderen Starttyp; das kann die Windows-Suche beeinflussen.",
+  );
+  serviceCheck(
+    "services:1", "Druckwarteschlange",
+    ["Spooler"], services => services[0].StartMode === "Disabled",
+    "Der Druckdienst ist nicht deaktiviert. Nur ändern, wenn du sicher keinen Drucker verwendest.",
+  );
+  serviceCheck(
+    "services:2", "Bluetooth-Dienst",
+    ["bthserv"], services => services[0].StartMode === "Disabled",
+    "Der Bluetooth-Dienst ist nicht deaktiviert. Nur ändern, wenn du keine Bluetooth-Geräte verwendest.",
+  );
+  serviceCheck(
+    "services:3", "Geolocation-Dienst",
+    ["lfsvc"], services => services[0].StartMode === "Disabled",
+    "Der Standortdienst ist nicht deaktiviert.",
+  );
+  serviceCheck(
+    "services:4", "Fax / Remote Registry",
+    ["Fax", "RemoteRegistry"], services => services.every(service => service.StartMode === "Disabled"),
+    "Mindestens einer der beiden Dienste ist nicht deaktiviert.",
+  );
+  serviceCheck(
+    "services:5", "Xbox-Dienste",
+    ["XblAuthManager", "XblGameSave", "XboxNetApiSvc", "XboxGipSvc"],
+    services => services.every(service => service.StartMode === "Disabled"),
+    "Mindestens ein Xbox-Dienst ist nicht deaktiviert. Das kann Xbox- oder Game-Pass-Funktionen beeinträchtigen.",
+  );
+
+  const memoryFreePercent = totalMemoryBytes > 0 ? freeMemoryBytes / totalMemoryBytes * 100 : null;
+  const diskSizeBytes = numericValue(systemDrive?.sizeBytes);
+  const diskFreeBytes = numericValue(systemDrive?.freeBytes);
+  const diskFreePercent = diskSizeBytes > 0 && diskFreeBytes !== null ? diskFreeBytes / diskSizeBytes * 100 : null;
+  const startupCount = numericValue(rawSystem.startupCount);
+  let score = 100;
+  let scoreFactors = 0;
+  if (memoryFreePercent !== null) {
+    scoreFactors += 1;
+    if (memoryFreePercent < 10) score -= 25;
+    else if (memoryFreePercent < 20) score -= 12;
+  }
+  if (diskFreePercent !== null) {
+    scoreFactors += 1;
+    if (diskFreePercent < 5) score -= 25;
+    else if (diskFreePercent < 10) score -= 18;
+    else if (diskFreePercent < 20) score -= 10;
+  }
+  if (startupCount !== null) {
+    scoreFactors += 1;
+    if (startupCount > 15) score -= 20;
+    else if (startupCount > 8) score -= 10;
+    else if (startupCount > 5) score -= 5;
+  }
+
+  const recommendations = [];
+  if (memoryFreePercent !== null && memoryFreePercent < 20) {
+    recommendations.push({
+      category: "Speicher", title: "Arbeitsspeicher prüfen",
+      detail: `Beim Scan waren ${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers frei. Prüfe laufende Programme und den Autostart.`,
+    });
+  }
+  if (diskFreePercent !== null && diskFreePercent < 20) {
+    recommendations.push({
+      category: "Speicher", title: `Wenig freier Speicher auf ${systemDrive?.name || "dem Systemlaufwerk"}`,
+      detail: `Auf dem Systemlaufwerk sind ${diskFreePercent.toFixed(0)} % frei. Prüfe Windows Speicheroptimierung, bevor du Dateien löschst.`,
+    });
+  }
+  if (startupCount !== null && startupCount > 8) {
+    recommendations.push({
+      category: "Autostart", title: "Autostart überprüfen",
+      detail: `Windows meldet ${startupCount} Autostart-Einträge. Deaktiviere nur Programme, die du nicht direkt nach dem Start brauchst.`,
+    });
+  }
+  for (const check of checks) {
+    if (check.status === "recommended") recommendations.push({
+      category: check.title, title: check.title, detail: check.detail,
+    });
+  }
+
+  const gpuNames = Array.isArray(rawSystem.gpus)
+    ? rawSystem.gpus
+    : rawSystem.gpus ? [rawSystem.gpus] : [];
+  return {
+    scannedAt: new Date().toISOString(),
+    system: {
+      osName: rawSystem.osName || "Nicht erkannt",
+      osVersion: rawSystem.osVersion || "",
+      osBuild: rawSystem.osBuild || "",
+      cpuName: rawSystem.cpuName || "Nicht erkannt",
+      cpuCores: numericValue(rawSystem.cpuCores),
+      cpuThreads: numericValue(rawSystem.cpuThreads),
+      gpus: gpuNames.filter(name => typeof name === "string" && name.trim()),
+      memory: { totalBytes: totalMemoryBytes, freeBytes: freeMemoryBytes },
+      systemDrive,
+      startupCount,
+      services: serviceRows.map(service => ({
+        name: service.Name, state: service.State, startMode: service.StartMode,
+      })),
+    },
+    checks,
+    recommendations,
+    score: {
+      value: scoreFactors ? Math.max(0, Math.round(score)) : null,
+      factorsMeasured: scoreFactors,
+      factorsTotal: 3,
+      note: "Der Score bewertet freien RAM, freien Systemspeicher und die Anzahl der Autostart-Einträge. Er ist kein FPS- oder Benchmarkwert.",
+    },
+  };
+}
+
+function scanWindowsSystem() {
+  if (process.platform !== "win32") {
+    return Promise.reject(new Error("Der Systemscan ist nur unter Windows verfügbar."));
+  }
+  if (systemScanInFlight) return systemScanInFlight;
+
+  systemScanInFlight = new Promise((resolve, reject) => {
+    execFile("powershell.exe", [
+      "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCAN_SCRIPT,
+    ], { windowsHide: true, timeout: 30000, maxBuffer: 1024 * 1024, encoding: "utf8" }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error(`Windows-Systemscan fehlgeschlagen: ${stderr.trim() || error.message}`));
+        return;
+      }
+      try {
+        resolve(buildSystemScan(JSON.parse(stdout)));
+      } catch (parseError) {
+        reject(new Error(`Windows-Systemscan lieferte ungültige Daten: ${parseError.message}`));
+      }
+    });
+  }).finally(() => {
+    systemScanInFlight = null;
+  });
+  return systemScanInFlight;
+}
 
 function readSupabaseConfig() {
   const file = path.join(__dirname, "supabase-config.json");
@@ -116,47 +454,133 @@ function createWindow() {
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
 }
 
+function formatReleaseNotes(releaseNotes) {
+  if (Array.isArray(releaseNotes)) {
+    const text = releaseNotes
+      .map(note => typeof note === "string" ? note : note?.note)
+      .filter(note => typeof note === "string" && note.trim())
+      .join("\n");
+    return text.trim() || "Keine Release Notes vorhanden.";
+  }
+  if (typeof releaseNotes === "string" && releaseNotes.trim()) return releaseNotes.trim();
+  return "Keine Release Notes vorhanden.";
+}
+
+function createUpdateWindow() {
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    updateWindow.show();
+    return;
+  }
+  updateWindow = new BrowserWindow({
+    width: 620,
+    height: 520,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    frame: false,
+    alwaysOnTop: true,
+    backgroundColor: "#07060b",
+    title: "Update erforderlich",
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  updateWindow.loadFile(path.join(__dirname, "app", "update.html"));
+  updateWindow.once("ready-to-show", () => updateWindow.show());
+  updateWindow.on("close", event => {
+    if (!allowUpdateWindowClose) event.preventDefault();
+  });
+  updateWindow.on("closed", () => { updateWindow = null; });
+}
+
+function sendUpdaterState() {
+  if (updateWindow && !updateWindow.isDestroyed()) {
+    updateWindow.webContents.send("updater:state", updaterState);
+  }
+}
+
+function showUpdaterError(error) {
+  updaterState.status = "error";
+  updaterState.progress = 0;
+  updaterState.error = error?.message
+    ? `Das Update konnte nicht geprüft oder heruntergeladen werden: ${error.message}`
+    : "Das Update konnte nicht geprüft oder heruntergeladen werden.";
+  sendUpdaterState();
+  console.error("Ghost Core updater:", updaterState.error);
+}
+
+async function checkForGhostCoreUpdate() {
+  if (updateCheckInProgress) return;
+  updateCheckInProgress = true;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (error) {
+    showUpdaterError(error);
+  } finally {
+    updateCheckInProgress = false;
+  }
+}
+
 function configureAutoUpdates() {
-  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) return;
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) {
+    createWindow();
+    return;
+  }
   const configPath = path.join(process.resourcesPath, "app-update.yml");
-  if (!fs.existsSync(configPath)) return;
+  if (!fs.existsSync(configPath)) {
+    createWindow();
+    return;
+  }
 
   autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on("error", error => console.error("Ghost Core updater:", error.message));
-  autoUpdater.on("update-available", async info => {
-    if (!mainWindow) return;
-    const choice = await dialog.showMessageBox(mainWindow, {
-      type: "info",
-      title: "Ghost Core-Update verfügbar",
-      message: `Version ${info.version} ist verfügbar. Jetzt herunterladen?`,
-      buttons: ["Herunterladen", "Später"],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (choice.response === 0) {
-      try { await autoUpdater.downloadUpdate(); }
-      catch (error) { console.error("Ghost Core update download:", error.message); }
-    }
-  });
-  autoUpdater.on("update-downloaded", async info => {
-    if (!mainWindow) return;
-    const choice = await dialog.showMessageBox(mainWindow, {
-      type: "info",
-      title: "Update bereit",
-      message: `Ghost Core ${info.version} wurde geladen. Jetzt neu starten und installieren?`,
-      buttons: ["Jetzt neu starten", "Später"],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    });
-    if (choice.response === 0) autoUpdater.quitAndInstall();
-  });
+  autoUpdater.autoInstallOnAppQuit = false;
 
-  setTimeout(() => autoUpdater.checkForUpdates().catch(error => {
-    console.error("Ghost Core update check:", error.message);
-  }), 10000);
+  createUpdateWindow();
+  autoUpdater.removeAllListeners();
+  autoUpdater.on("checking-for-update", () => {
+    updaterState = { status: "checking", version: "", releaseNotes: "Release Notes werden geprüft.", progress: 0, error: "" };
+    sendUpdaterState();
+  });
+  autoUpdater.on("update-available", info => {
+    updaterState = {
+      status: "downloading",
+      version: info.version,
+      releaseNotes: formatReleaseNotes(info.releaseNotes),
+      progress: 0,
+      error: "",
+    };
+    sendUpdaterState();
+    autoUpdater.downloadUpdate().catch(error => showUpdaterError(error));
+  });
+  autoUpdater.on("update-not-available", () => {
+    allowUpdateWindowClose = true;
+    if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close();
+    updateWindow = null;
+    allowUpdateWindowClose = false;
+    createWindow();
+  });
+  autoUpdater.on("download-progress", progress => {
+    updaterState.status = "downloading";
+    updaterState.progress = Math.max(0, Math.min(100, progress.percent || 0));
+    sendUpdaterState();
+  });
+  autoUpdater.on("update-downloaded", info => {
+    updaterState.status = "downloaded";
+    updaterState.version = info.version;
+    updaterState.progress = 100;
+    if (!updaterState.releaseNotes || updaterState.releaseNotes === "Release Notes werden geprüft.") {
+      updaterState.releaseNotes = formatReleaseNotes(info.releaseNotes);
+    }
+    sendUpdaterState();
+  });
+  autoUpdater.on("error", error => showUpdaterError(error));
+
+  checkForGhostCoreUpdate();
 }
 
 function respond(response, status, title, message) {
@@ -306,6 +730,18 @@ async function currentProfile() {
 
 ipcMain.handle("discord:connect", event => connectDiscord(event.sender));
 ipcMain.handle("discord:get-profile", () => currentProfile());
+ipcMain.handle("system:scan", () => scanWindowsSystem());
+ipcMain.handle("updater:get-state", () => updaterState);
+ipcMain.on("updater:retry", () => {
+  updaterState = { status: "checking", version: "", releaseNotes: "Release Notes werden geprüft.", progress: 0, error: "" };
+  sendUpdaterState();
+  checkForGhostCoreUpdate();
+});
+ipcMain.on("updater:install", () => {
+  if (updaterState.status !== "downloaded") return;
+  autoUpdater.quitAndInstall(false, true);
+});
+ipcMain.on("updater:quit", () => app.quit());
 ipcMain.handle("discord:disconnect", async event => {
   cancelAuthorization(event.sender.id);
   const { error } = await getSupabase().auth.signOut();
@@ -322,7 +758,6 @@ ipcMain.on("win:toggle-maximize", event => {
 ipcMain.on("win:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
 
 app.whenReady().then(() => {
-  createWindow();
   configureAutoUpdates();
 });
 app.on("window-all-closed", () => app.quit());

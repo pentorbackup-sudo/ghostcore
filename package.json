@@ -1,8 +1,8 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.2.1",
-  "description": "Ghost Core – Premium Tweaking Tool (UI-Prototyp)",
+  "version": "4.2.2",
+  "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

@@ -24,7 +24,38 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build and publish Windows installer
-        run: npm run release
+      - name: Validate tag and package version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag.StartsWith("v")) { throw "Release-Tag muss mit v beginnen." }
+          $packageVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($tag.Substring(1) -ne $packageVersion) {
+            throw "Tag $tag stimmt nicht mit package.json-Version $packageVersion überein."
+          }
+
+      - name: Build NSIS installer and updater metadata
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis --publish never
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare release notes
+        id: release_notes
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.Substring(1)
+          $versionNotes = "release-notes/$version.txt"
+          if (Test-Path $versionNotes) {
+            Copy-Item $versionNotes release-notes.txt
+          } else {
+            Set-Content -Encoding utf8 release-notes.txt "Keine Release Notes vorhanden."
+          }
+
+      - name: Create GitHub release with NSIS update files
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag dist/*.exe dist/*.blockmap dist/*.yml --title "Ghost Core $tag" --notes-file release-notes.txt

@@ -1,0 +1,5 @@
+- Zwingender Start-Updater für installierte NSIS-Versionen.
+- Neue Updateansicht mit Versionsnummer, Release Notes, Downloadfortschritt und Neustart-/Installationsaktion.
+- Die App bleibt gesperrt, bis ein verfügbares Update heruntergeladen und installiert wurde.
+- Wiederholen und Beenden sind bei Netzwerk- oder Downloadfehlern möglich.
+- Der Systemscan wurde um das bestehende lokale Scoring und Vorschlagsdashboard ergänzt.

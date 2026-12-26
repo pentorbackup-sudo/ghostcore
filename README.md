@@ -1,12 +1,18 @@
 # Ghost Core – Desktop-App
 
-Ghost Core ist eine Windows-App auf Electron-Basis. Die Tweaking-Seiten sind derzeit ein UI-Prototyp und ändern keine Windows-Einstellungen.
+Ghost Core ist eine Windows-App auf Electron-Basis. Beim Start liest ein lokaler Windows-Systemscan ausgewählte Systemdaten und Einstellungen aus. Die Tweaking-Seiten zeigen erkannte Zustände und Vorschläge, ändern aber noch keine Windows-Einstellungen.
 
 ## Start und Build
 
 1. Node.js (LTS) installieren.
 2. `Start.bat` starten. Beim ersten Start werden die Pakete installiert.
 3. Für eine EXE `Build-EXE.bat` starten. Die Dateien landen in `dist/`.
+
+## Lokaler Systemscan
+
+Der Scan startet beim Öffnen der Desktop-App und kann im Dashboard oder auf einer Tweaking-Seite erneut gestartet werden. Er liest unter anderem Windows-/Hardwareinformationen, freien Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
+
+Der System-Score ist eine Heuristik aus freiem RAM, freiem Speicher auf dem Systemlaufwerk und der Autostart-Anzahl. Er ist weder ein FPS-Wert noch ein Benchmark. Nur Einstellungen mit einem zuverlässig lesbaren Prüfwert werden als erkannt oder Vorschlag markiert; andere Tweaks erscheinen als nicht geprüft/unbekannt. Die Oberfläche wendet keine Tweaks an. Die angezeigten Tweak-Seiten bleiben insoweit ein Prototyp.
 
 ## Git und automatische Updates
 
@@ -22,18 +28,21 @@ Die Release-Dateien sind vorbereitet:
 Einmalige Einrichtung:
 
 1. Erstelle auf GitHub ein Repository und verbinde es lokal als `origin`.
-2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für diese Version ist es `v4.2.1`:
+2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für diese Version ist es `v4.2.2`:
 
    ```powershell
    git add .
-   git commit -m "Prepare Ghost Core 4.2.1 release"
+   git commit -m "Prepare Ghost Core 4.2.2 release"
    git push -u origin main
-   git tag v4.2.1
-   git push origin v4.2.1
+   git tag v4.2.2
+   git push origin v4.2.2
    ```
 
 3. GitHub Actions baut den NSIS-Installer und hängt Installer und Update-Metadaten an ein GitHub Release. Das Repository muss für automatische Downloads der Nutzer öffentlich sein. Wenn der Quellcode privat bleiben soll, nutze ein separates öffentliches Release-Repository oder einen öffentlichen Update-Server.
-4. Nutzer müssen diese erste Version mit Auto-Updater einmal per Setup installieren. Ältere Ghost-Core-Versionen enthalten noch keinen Updater. Bei späteren Änderungen Version in `package.json` erhöhen (z. B. `4.2.2`), committen und einen passenden Tag pushen. Die installierte App bietet das Update danach beim Start an.
+4. Vor dem Release die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt` pflegen. Der Workflow veröffentlicht diesen Klartext als GitHub-Release-Text; fehlt die Datei, wird in der App ausdrücklich „Keine Release Notes vorhanden“ angezeigt.
+5. Der Workflow überprüft, dass der Tag `vX.Y.Z` exakt der Version in `package.json` entspricht. Er veröffentlicht ausschließlich NSIS-Installer und die dazugehörigen Update-Dateien (`latest.yml`, Block Map). Die portable EXE wird in diesem Workflow nicht veröffentlicht und bleibt ein manueller Download.
+6. Installierte NSIS-Versionen prüfen beim Start auf GitHub-Updates. Ein verfügbares Update wird automatisch heruntergeladen, und die alte App bleibt gesperrt, bis „Jetzt neu starten und installieren“ bestätigt wurde.
+7. Nutzer müssen zuerst eine Version ab 4.2.1 mit dem Auto-Updater installieren. Ghost-Core-Versionen vor 4.2.1 enthalten keinen Updater und können sich nicht selbst aktualisieren.
 
 Für Git-Commits muss lokal einmal Name und E-Mail gesetzt werden, falls Git danach fragt:
 
@@ -113,7 +122,7 @@ Der Publishable Key ist für die Desktop-App vorgesehen. **Keinen `service_role`
 | --- | --- |
 | `app/index.html` | Oberfläche |
 | `main.js` | Electron-Hauptprozess, Discord-Anmeldung und Freigabeprüfung |
-| `preload.js` | Sicherer Brückencode zwischen UI und Electron |
+| `preload.js` | Sichere IPC-Brücke zwischen UI und Electron, einschließlich Systemscan |
 | `supabase-config.json` | Supabase-Projekt-URL und Publishable Key |
 | `electron-builder.config.cjs` | Installer- und GitHub-Release-Konfiguration |
 | `.github/workflows/release.yml` | Windows-Installer-Build bei Release-Tag |

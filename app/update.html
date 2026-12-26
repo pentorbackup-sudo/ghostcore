@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
+  <title>Update erforderlich</title>
+  <style>
+    :root{color-scheme:dark;font-family:"Segoe UI",Arial,sans-serif;background:#07060b;color:#f7f5ff}
+    *{box-sizing:border-box}
+    html,body{width:100%;height:100%;margin:0;overflow:hidden}
+    body{display:grid;place-items:center;background:radial-gradient(circle at top,#17122a 0,#07060b 55%)}
+    .window{width:620px;height:520px;padding:30px 34px;border:1px solid #30284a;border-radius:16px;background:#0d0b13;box-shadow:0 24px 70px rgba(0,0,0,.55);display:flex;flex-direction:column;-webkit-app-region:drag}
+    h1{font-size:26px;margin:0 0 6px}
+    .subtitle{color:#aaa3bd;margin:0 0 22px;font-size:14px}
+    .version{display:inline-block;padding:5px 9px;border-radius:999px;background:#211a36;color:#c4b5fd;font-family:Consolas,monospace;font-size:12px;margin-bottom:12px}
+    h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:#aaa3bd;margin:0 0 8px}
+    .notes{white-space:pre-wrap;overflow:auto;min-height:150px;max-height:210px;padding:14px;border:1px solid #30284a;border-radius:10px;background:#090812;color:#e8e5f0;font-size:13px;line-height:1.55;-webkit-app-region:no-drag}
+    .progress-wrap{margin-top:16px;display:none;-webkit-app-region:no-drag}
+    .progress-wrap.visible{display:block}
+    .progress-label{display:flex;justify-content:space-between;font-size:12px;color:#aaa3bd;margin-bottom:7px}
+    .progress{height:8px;border-radius:999px;background:#201b31;overflow:hidden}
+    .progress i{display:block;width:0;height:100%;background:linear-gradient(90deg,#7c3aed,#c4b5fd);transition:width .2s}
+    .error{display:none;margin-top:14px;padding:10px 12px;border:1px solid #6d2838;border-radius:8px;background:#241019;color:#fecdd3;font-size:12.5px;line-height:1.45;-webkit-app-region:no-drag}
+    .error.visible{display:block}
+    .actions{margin-top:auto;padding-top:18px;display:flex;justify-content:flex-end;gap:10px;-webkit-app-region:no-drag}
+    button{height:40px;padding:0 16px;border:1px solid #3a3152;border-radius:9px;background:#171324;color:#f7f5ff;font-weight:600;cursor:pointer}
+    button.primary{border-color:#8b5cf6;background:#7c3aed}
+    button:disabled{opacity:.5;cursor:default}
+  </style>
+</head>
+<body>
+  <main class="window">
+    <h1>Update erforderlich</h1>
+    <p class="subtitle" id="subtitle">Ghost Core prüft die neueste veröffentlichte Version.</p>
+    <span class="version" id="version" hidden></span>
+    <h2>Release Notes</h2>
+    <div class="notes" id="notes">Release Notes werden geprüft.</div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-label"><span>Update wird heruntergeladen</span><span id="percent">0 %</span></div>
+      <div class="progress"><i id="progressBar"></i></div>
+    </div>
+    <div class="error" id="error"></div>
+    <div class="actions">
+      <button id="quit" type="button">Ghost Core beenden</button>
+      <button class="primary" id="action" type="button" disabled>Wird geprüft…</button>
+    </div>
+  </main>
+  <script>
+    const version = document.getElementById("version");
+    const subtitle = document.getElementById("subtitle");
+    const notes = document.getElementById("notes");
+    const progressWrap = document.getElementById("progressWrap");
+    const progressBar = document.getElementById("progressBar");
+    const percent = document.getElementById("percent");
+    const error = document.getElementById("error");
+    const action = document.getElementById("action");
+    const quit = document.getElementById("quit");
+
+    function render(state) {
+      if (state.version) {
+        version.hidden = false;
+        version.textContent = "Version " + state.version;
+      } else {
+        version.hidden = true;
+      }
+      notes.textContent = state.releaseNotes || "Keine Release Notes vorhanden.";
+      error.textContent = state.error || "";
+      error.classList.toggle("visible", state.status === "error");
+      progressWrap.classList.toggle("visible", state.status === "checking" || state.status === "downloading");
+
+      if (state.status === "checking") {
+        subtitle.textContent = "Ghost Core prüft die neueste veröffentlichte Version.";
+        action.disabled = true;
+        action.textContent = "Wird geprüft…";
+      } else if (state.status === "downloading") {
+        subtitle.textContent = "Die alte App bleibt gesperrt, bis das Update installiert wurde.";
+        action.disabled = true;
+        action.textContent = "Wird heruntergeladen…";
+        const value = Math.max(0, Math.min(100, Number(state.progress) || 0));
+        progressBar.style.width = value + "%";
+        percent.textContent = value.toFixed(0) + " %";
+      } else if (state.status === "downloaded") {
+        subtitle.textContent = "Das Update ist vollständig heruntergeladen.";
+        progressWrap.classList.add("visible");
+        progressBar.style.width = "100%";
+        percent.textContent = "100 %";
+        action.disabled = false;
+        action.textContent = "Jetzt neu starten und installieren";
+        action.onclick = () => window.ghostUpdater.install();
+      } else if (state.status === "error") {
+        subtitle.textContent = "Die erforderliche Aktualisierung konnte nicht abgeschlossen werden.";
+        action.disabled = false;
+        action.textContent = "Wiederholen";
+        action.onclick = () => window.ghostUpdater.retry();
+      }
+    }
+
+    quit.onclick = () => window.ghostUpdater.quit();
+    window.ghostUpdater.onState(render);
+    window.ghostUpdater.getState().then(render).catch(state => render({
+      status: "error",
+      releaseNotes: "Keine Release Notes vorhanden.",
+      error: "Der Updater konnte nicht initialisiert werden.",
+    }));
+  </script>
+</body>
+</html>

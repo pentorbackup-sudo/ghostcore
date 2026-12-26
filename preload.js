@@ -12,3 +12,20 @@ contextBridge.exposeInMainWorld("ghostAuth", {
   disconnectDiscord: () => ipcRenderer.invoke("discord:disconnect"),
   cancelDiscord: () => ipcRenderer.send("discord:cancel"),
 });
+
+contextBridge.exposeInMainWorld("ghostSystem", {
+  scanSystem: () => ipcRenderer.invoke("system:scan"),
+});
+
+contextBridge.exposeInMainWorld("ghostUpdater", {
+  getState: () => ipcRenderer.invoke("updater:get-state"),
+  retry: () => ipcRenderer.send("updater:retry"),
+  install: () => ipcRenderer.send("updater:install"),
+  quit: () => ipcRenderer.send("updater:quit"),
+  onState: callback => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on("updater:state", listener);
+    return () => ipcRenderer.removeListener("updater:state", listener);
+  },
+});
