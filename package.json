@@ -1,0 +1,40 @@
+{
+  "name": "ghost-core",
+  "productName": "Ghost Core",
+  "version": "4.2.1",
+  "description": "Ghost Core – Premium Tweaking Tool (UI-Prototyp)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --config electron-builder.config.cjs --win portable nsis",
+    "release": "electron-builder --config electron-builder.config.cjs --win nsis --publish always"
+  },
+  "build": {
+    "appId": "com.ghostcore.app",
+    "productName": "Ghost Core",
+    "files": [
+      "main.js",
+      "preload.js",
+      "supabase-config.json",
+      "app/**/*"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "directories": {
+      "output": "dist"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "electron-updater": "^6.8.11",
+    "ws": "^8.23.4"
+  }
+}
