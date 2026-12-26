@@ -1,0 +1,1 @@
+- Korrigiert den NSIS-Installer-Dateinamen, damit der Pfad in `latest.yml` exakt dem auf GitHub veröffentlichten Installer entspricht. Dadurch können installierte Versionen das Update herunterladen.

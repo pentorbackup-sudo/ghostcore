@@ -28,7 +28,7 @@ Die Vollbildoption verwendet nur den benutzerspezifischen AppCompat-Eintrag für
 
 ## Git und automatische Updates
 
-Git ist die Versionsverwaltung; GitHub Releases verteilt die Installer. Ghost Core prüft bei installierten NSIS-Versionen beim Start auf Updates. Die portable EXE bleibt ein manueller Download und wird nicht automatisch aktualisiert. Die Windows-Update-Unterstützung von electron-builder ist für NSIS vorgesehen: https://www.electron.build/v26/docs/features/auto-update/
+Git ist die Versionsverwaltung; GitHub Releases verteilt die Installer. Ghost Core prüft bei installierten NSIS-Versionen beim Start auf Updates. Die portable EXE bleibt ein manueller Download und wird nicht automatisch aktualisiert. Der NSIS-Installer hat einen Dateinamen ohne Leerzeichen, damit der Pfad in `latest.yml` mit dem hochgeladenen GitHub-Asset übereinstimmt. Die Windows-Update-Unterstützung von electron-builder ist für NSIS vorgesehen: https://www.electron.build/v26/docs/features/auto-update/
 
 Die Release-Dateien sind vorbereitet:
 
@@ -40,14 +40,14 @@ Die Release-Dateien sind vorbereitet:
 Einmalige Einrichtung:
 
 1. Erstelle auf GitHub ein Repository und verbinde es lokal als `origin`.
-2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für die nächste Version ist es `v4.2.3`:
+2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für die nächste Version ist es `v4.2.4`:
 
    ```powershell
    git add .
-   git commit -m "Prepare Ghost Core 4.2.3 release"
+   git commit -m "Prepare Ghost Core 4.2.4 release"
    git push -u origin main
-   git tag v4.2.3
-   git push origin v4.2.3
+   git tag v4.2.4
+   git push origin v4.2.4
    ```
 
 3. GitHub Actions baut den NSIS-Installer und hängt Installer und Update-Metadaten an ein GitHub Release. Das Repository muss für automatische Downloads der Nutzer öffentlich sein. Wenn der Quellcode privat bleiben soll, nutze ein separates öffentliches Release-Repository oder einen öffentlichen Update-Server.
