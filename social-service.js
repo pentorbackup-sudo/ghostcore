@@ -1,5 +1,5 @@
 const CONVERSATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const USERNAME_PATTERN = /^[a-z0-9_]{3,20}$/;
+const USERNAME_PATTERN = /^[a-z0-9_][a-z0-9_.]{0,30}[a-z0-9_]$/;
 const REACTION_PATTERN = /^(?:❤️|😂|🔥|👍|😮|😢|🎮)$/u;
 
 function createSocialService({ getClient, getWindow, getGameLibrary }) {
@@ -37,9 +37,11 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   }
 
   function requireUsername(value) {
-    if (typeof value !== "string") throw new Error("Ungültiger Ghost-Core-Benutzername.");
+    if (typeof value !== "string") throw new Error("Ungültiger Discord-Benutzername.");
     const username = value.trim().toLowerCase();
-    if (!USERNAME_PATTERN.test(username)) throw new Error("Ungültiger Ghost-Core-Benutzername.");
+    if (!USERNAME_PATTERN.test(username) || username.includes("..")) {
+      throw new Error("Ungültiger Discord-Benutzername.");
+    }
     return username;
   }
 

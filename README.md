@@ -138,15 +138,15 @@ Bereits vorhandene Auth-Konten und Profile werden durch diese Migration nicht ge
 
 ### Freunde, Nachrichten und Präsenz
 
-Die Migration `202612260003_social_features.sql` ergänzt die sozialen Tabellen, RLS-Regeln und RPCs. `202612270001_social_profile_rpc_refresh.sql` stellt zusätzlich `public.social_get_profile()` ohne Parameter und den `authenticated`-Grant sicher und fordert einen PostgREST-Schema-Refresh an. Führe alle Migrationen mit `npx supabase db push` gegen dasselbe Projekt aus, das in der App konfiguriert ist. Die Social-Migration fügt die benötigten Tabellen – sofern die Publication bereits vorhanden ist – zur Supabase-Realtime-Publication hinzu. Prüfe im Supabase Dashboard, dass Realtime für die Tabellen aktiv ist; die App aktualisiert Ansichten zusätzlich regelmäßig, falls Echtzeit nicht erreichbar ist.
+Die Migration `202612260003_social_features.sql` ergänzt die sozialen Tabellen, RLS-Regeln und RPCs. `202612270001_social_profile_rpc_refresh.sql` stellt zusätzlich `public.social_get_profile()` ohne Parameter und den `authenticated`-Grant sicher und fordert einen PostgREST-Schema-Refresh an. `202612270002_discord_friend_usernames.sql` verwendet den eindeutigen Discord-Benutzernamen als Freundes-Suchnamen und verhindert, dass er im Ghost-Core-Profil manuell geändert wird. Führe alle Migrationen mit `npx supabase db push` gegen dasselbe Projekt aus, das in der App konfiguriert ist. Die Social-Migration fügt die benötigten Tabellen – sofern die Publication bereits vorhanden ist – zur Supabase-Realtime-Publication hinzu. Prüfe im Supabase Dashboard, dass Realtime für die Tabellen aktiv ist; die App aktualisiert Ansichten zusätzlich regelmäßig, falls Echtzeit nicht erreichbar ist.
 
 Falls Freunde weiterhin melden, dass `social_get_profile()` im Schema-Cache fehlt, kontrolliere zuerst, dass `202612260003_social_features.sql` wirklich auf dasselbe Supabase-Projekt angewendet wurde. Wenn die Migration bereits ausgeführt ist, führe im Supabase SQL Editor `NOTIFY pgrst, 'reload schema';` aus und starte Ghost Core neu. Die App zeigt bei diesem Fehler auch einen Hinweis auf Migration und Cache-Refresh an.
 
 Nach der Migration:
 
-1. Melde dich mit einem freigeschalteten Discord-Konto an.
-2. Öffne **Einstellungen**, lege einen eindeutigen Ghost-Core-Benutzernamen an und speichere ihn.
-3. Suche im Bereich **Nachrichten → Freunde & Anfragen** nach diesem Benutzernamen. Chats sind erst nach angenommener Freundschaft möglich.
+1. Wende die Migrationen mit `npx supabase db push` an und melde dich mit einem freigeschalteten Discord-Konto an.
+2. Der eindeutige Discord-Benutzername wird beim Anmelden automatisch als Freundes-Suchname synchronisiert. Wenn du ihn in Discord änderst, wird Ghost Core beim nächsten Anmelden aktualisiert. Der optionale Anzeigename bleibt separat änderbar.
+3. Suche im Bereich **Nachrichten → Freunde & Anfragen** nach dem Discord-Benutzernamen. Chats sind erst nach angenommener Freundschaft möglich.
 4. Blockieren beendet die Freundschaft und sperrt Chats sowie Präsenzzugriff. Meldungen werden in `ghostcore_reports` gespeichert und müssen durch die Projektadministration geprüft werden.
 5. Unter **Einstellungen → Privatsphäre** lassen sich Online-Status, Spielaktivität und Lesebestätigungen getrennt steuern. Spielaktivität ist standardmäßig aus. Die App sendet höchstens einen erkannten Spielnamen, niemals lokale Pfade oder Prozessnamen.
 

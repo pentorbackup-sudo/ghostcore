@@ -968,7 +968,7 @@
 
 <script>
 const state = {
-  user:"", discordUsername:"", discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle",
+  user:"", discordUsername:"", discordUsernameSynced:true, discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle",
   navCollapsed:localStorage.getItem("ghostcore.nav-collapsed")==="true",
   friendsCollapsed:localStorage.getItem("ghostcore.friends-collapsed")==="true",
   recentGames:[],
@@ -1242,6 +1242,7 @@ function showStep(n){ document.querySelectorAll(".step").forEach(s=>s.classList.
 function setDiscordProfile(profile){
   state.user = profile.displayName || profile.username;
   state.discordUsername = profile.username;
+  state.discordUsernameSynced = profile.socialUsernameSynced !== false;
   state.discordId = profile.id;
   state.avatarUrl = profile.avatarUrl;
 }
@@ -1451,11 +1452,11 @@ function renderFriendRail(){
     return;
   }
   if(!socialState.profile?.username){
-    root.innerHTML='<div class="friend-rail-empty">Lege zuerst in den Einstellungen deinen Ghost-Core-Benutzernamen fest. Danach können dich Freunde finden.</div>';
+    root.innerHTML='<div class="friend-rail-empty">Dein Discord-Benutzername wird als Freundesname verwendet. Melde dich erneut mit Discord an.</div>';
     return;
   }
   if(!friends.length){
-    root.innerHTML='<div class="friend-rail-empty">Noch keine bestätigten Freunde. Suche nach einem Ghost-Core-Benutzernamen, um eine Anfrage zu senden.</div>';
+    root.innerHTML='<div class="friend-rail-empty">Noch keine bestätigten Freunde. Suche mit einem Discord-Benutzernamen, um eine Anfrage zu senden.</div>';
     return;
   }
   root.innerHTML=friends.map(friend=>{
@@ -1548,7 +1549,7 @@ function renderSocialListContent(){
       return `<div class="request-row"><div><b>${escapeHtml(item.display_name||item.username)}</b><small class="resource-sub">@${escapeHtml(item.username)} · ${escapeHtml(activity)}</small></div><div class="request-actions"><button class="btn btn-ghost btn-sm" data-open-user="${escapeHtml(item.username)}">Nachricht</button><button class="btn btn-ghost btn-sm" data-remove-friend="${escapeHtml(item.username)}">Entfernen</button><button class="btn btn-ghost btn-sm" data-block-user="${escapeHtml(item.username)}">Blockieren</button></div></div>`;
     }).join("");
     const blockedRows=socialState.blocks.map(item=>`<div class="request-row"><div><b>${escapeHtml(item.display_name||item.username)}</b><small class="resource-sub">@${escapeHtml(item.username)}</small></div><div class="request-actions"><button class="btn btn-ghost btn-sm" data-unblock-user="${escapeHtml(item.username)}">Entblocken</button></div></div>`).join("");
-    return `<div class="social-search"><input id="social-user-search" maxlength="32" value="${escapeHtml(socialState.searchQuery)}" placeholder="Ghost-Core-Benutzername suchen" aria-label="Ghost-Core-Benutzername suchen"><div class="social-search-results">${resultRows|| (socialState.searchQuery.length>=2?'<div class="social-empty">Keine passenden freigegebenen Konten gefunden.</div>':'')}</div></div>
+    return `<div class="social-search"><input id="social-user-search" maxlength="32" value="${escapeHtml(socialState.searchQuery)}" placeholder="Discord-Benutzernamen suchen" aria-label="Discord-Benutzernamen suchen"><div class="social-search-results">${resultRows|| (socialState.searchQuery.length>=2?'<div class="social-empty">Keine passenden freigegebenen Konten gefunden.</div>':'')}</div></div>
       <div class="social-list-content"><b class="resource-sub">Eingehend (${incoming.length})</b>${incomingRows||'<div class="social-empty">Keine offenen Anfragen.</div>'}
       <b class="resource-sub">Ausgehend (${outgoing.length})</b>${outgoingRows||'<div class="social-empty">Keine offenen Anfragen.</div>'}
       <b class="resource-sub">Freunde (${friends.length})</b>${friendRows||'<div class="social-empty">Noch keine bestätigten Freunde.</div>'}
@@ -1594,10 +1595,15 @@ function messagesPage(){
     return `<div class="page"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2></div><button class="btn btn-primary btn-sm" id="social-retry">Erneut verbinden</button></div><div class="social-error">${escapeHtml(socialState.error)}</div><div class="card game-empty"><h3>Sozialer Dienst nicht verfügbar</h3><p>Deine lokalen Spiele und Systemdaten bleiben nutzbar. Prüfe die Supabase-Migration und deine Verbindung.</p></div></div>`;
   }
   const noUsername=!socialState.profile?.username;
+  const discordNameSyncWarning=!state.discordUsernameSynced||
+    (socialState.profile?.username&&state.discordUsername&&socialState.profile.username.toLowerCase()!==state.discordUsername.toLowerCase());
+  const discordNameSyncNotice=discordNameSyncWarning
+    ?'<div class="social-error">Dein Discord-Benutzername konnte noch nicht als Freundesname gespeichert werden. Führe im Projektordner „npx supabase db push“ aus. Falls die Migration bereits angewendet ist, ist der Name möglicherweise noch durch ein älteres Profil belegt.</div>'
+    :"";
   const error=socialState.error?`<div class="social-error">${escapeHtml(socialState.error)}</div>`:"";
-  return `<div class="page"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2><p>Suche nach Ghost-Core-Benutzernamen. Discord-IDs und E-Mail-Adressen werden hier nicht gezeigt.</p></div><button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i>Aktualisieren</button></div>
-    ${error}
-    ${noUsername?`<div class="social-error">Lege zuerst einen Ghost-Core-Benutzernamen in den Einstellungen fest.</div>`:""}
+  return `<div class="page"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2><p>Suche mit dem eindeutigen Discord-Benutzernamen. Discord-IDs und E-Mail-Adressen werden nicht angezeigt.</p></div><button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i>Aktualisieren</button></div>
+    ${error}${discordNameSyncNotice}
+    ${noUsername?`<div class="social-error">Dein Discord-Benutzername ist noch nicht verfügbar. Melde dich erneut mit Discord an.</div>`:""}
     <div class="social-layout ${socialState.view==="friends"||!socialState.activeConversation||socialState.mobileShowList?"show-list":""}">
       <aside class="social-list"><div class="social-tabs"><button class="social-tab ${socialState.view==="chats"?"active":""}" data-social-view="chats">Chats</button><button class="social-tab ${socialState.view==="friends"?"active":""}" data-social-view="friends">Freunde & Anfragen</button></div><div class="social-list-content" id="social-list-content">${renderSocialListContent()}</div></aside>
       ${renderChatWindow()}
@@ -2524,8 +2530,11 @@ function settings(){
   const profile=socialState.profile||{};
   const ready=socialState.status==="ready";
   const checked=(value)=>value===true?"checked":"";
+  const discordNameSyncWarning=!state.discordUsernameSynced||
+    (profile.username&&state.discordUsername&&profile.username.toLowerCase()!==state.discordUsername.toLowerCase());
   return `<div class="page">
     <div class="page-head"><div><div class="crumb">Konto / Einstellungen</div><h2>Einstellungen</h2><p>Verwalte dein Ghost-Core-Profil und deine Sichtbarkeit für Freunde.</p></div></div>
+    ${discordNameSyncWarning?'<div class="social-error">Der Discord-Benutzername konnte noch nicht als Freundesname gespeichert werden. Führe im Projektordner „npx supabase db push“ aus. Falls die Migration bereits angewendet ist, ist der Name möglicherweise noch durch ein älteres Profil belegt.</div>':""}
     <div class="set-grid">
       <div class="card profile">
         <div class="avatar lg" id="settings-avatar">${escapeHtml((profile.display_name||state.user||"?").charAt(0).toUpperCase())}</div>
@@ -2535,10 +2544,11 @@ function settings(){
         <button class="btn btn-ghost btn-sm" id="logout"><i data-lucide="log-out"></i>Abmelden</button>
       </div>
       <form class="card social-profile-form" id="social-profile-form" style="padding:20px">
-        <div class="card-title"><b>Ghost-Core-Profil</b><span class="resource-sub">Für die Freundesuche sichtbar</span></div>
-        <label class="form-field"><span>Benutzername</span><input id="ghostcore-username" name="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" autocomplete="off" required value="${escapeHtml(profile.username||"")}" placeholder="z. B. ghost_player"></label>
+        <div class="card-title"><b>Freundesprofil</b><span class="resource-sub">Dein Discord-Benutzername ist dein Suchname</span></div>
+        <label class="form-field"><span>Discord-Benutzername</span><input id="ghostcore-username" name="username" maxlength="32" autocomplete="off" readonly required value="${escapeHtml(state.discordUsername||profile.username||"")}" placeholder="Wird mit Discord synchronisiert"></label>
+        <p class="resource-sub">Dieser Name wird automatisch mit deinem Discord-Konto synchronisiert und kann hier nicht separat geändert werden.</p>
         <label class="form-field"><span>Anzeigename</span><input id="ghostcore-display-name" name="displayName" minlength="1" maxlength="48" required value="${escapeHtml(profile.display_name||state.user||"")}" placeholder="Dein Anzeigename"></label>
-        <div class="head-actions"><button class="btn btn-primary btn-sm" type="submit" ${ready?"":"disabled"}>Profil speichern</button><span id="social-profile-status" class="resource-sub">${ready?"":"Sozialer Dienst nicht verfügbar."}</span></div>
+        <div class="head-actions"><button class="btn btn-primary btn-sm" type="submit" ${ready?"":"disabled"}>Anzeigename speichern</button><span id="social-profile-status" class="resource-sub">${ready?"":"Sozialer Dienst nicht verfügbar."}</span></div>
       </form>
       <form class="card" id="social-privacy-form" style="padding:20px">
         <div class="card-title"><b>Privatsphäre</b><span class="resource-sub">Wird in Supabase gespeichert</span></div>
@@ -2551,7 +2561,7 @@ function settings(){
         <div class="card-title"><b>Konto</b><span class="badge pro">${ready?"Verbunden":"Nicht verfügbar"}</span></div>
         <div class="kv"><span>Discord-Benutzername</span><span class="mono" style="color:var(--text)">@${escapeHtml(state.discordUsername||"Nicht verfügbar")}</span></div>
         <div class="kv"><span>Freigabe</span><span>${ready?"Aktiv":"Status nicht verfügbar"}</span></div>
-        <p class="resource-sub">Discord-ID und E-Mail-Adresse werden nicht in sozialen Ansichten angezeigt. Ghost-Core-Name und Privatsphäre-Einstellungen werden über die geschützte Supabase-Datenbank verwaltet.</p>
+        <p class="resource-sub">Discord-ID und E-Mail-Adresse werden nicht in sozialen Ansichten angezeigt. Der Freundesname wird automatisch aus deinem Discord-Benutzernamen übernommen.</p>
       </div>
     </div></div>`;
 }
@@ -2993,10 +3003,10 @@ function bind(id){
           form.elements.displayName.value,
         );
         socialState.profile={...socialState.profile,...updated};
-        if(status) status.textContent="Profil gespeichert.";
+        if(status) status.textContent="Anzeigename gespeichert.";
         renderSettingsPage();
         renderFriendRail();
-        toast("Ghost-Core-Profil gespeichert","user-round-check");
+        toast("Anzeigename gespeichert","user-round-check");
       }catch(error){
         if(status) status.textContent=error.message||"Profil konnte nicht gespeichert werden.";
         toast(error.message||"Profil konnte nicht gespeichert werden","triangle-alert");
@@ -3039,7 +3049,7 @@ function bind(id){
         socialSearchRequest++;
         try{await window.ghostSocial?.stop()}catch(error){console.warn("Ghost Core: Präsenz beim Abmelden nicht sofort beendet:",error.message)}
         await window.ghostAuth.disconnectDiscord();
-        state.user=""; state.discordUsername=""; state.discordId=""; state.avatarUrl=null;
+        state.user=""; state.discordUsername=""; state.discordUsernameSynced=false; state.discordId=""; state.avatarUrl=null;
         socialState.eventUnsubscribe?.();
         socialState.eventUnsubscribe=null;
         socialState.status="idle"; socialState.profile=null; socialState.connections=[];

@@ -1,0 +1,4 @@
+- Friend search now uses the unique Discord username automatically; a separate Ghost Core username is no longer required or editable.
+- The profile's optional display name remains editable. Discord username changes are synchronized when the account next signs in.
+- Adds a Supabase migration for Discord username validation and updates the profile RPC so it cannot change the synced username. Apply migrations with `npx supabase db push`.
+- Existing friendship, chat, and account records are retained. If the migration is not yet applied, sign-in remains available and the app explains that friend-name sync is pending.

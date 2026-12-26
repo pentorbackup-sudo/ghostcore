@@ -15,6 +15,7 @@ const OAUTH_PORT = 43821;
 const REDIRECT_URI = `http://127.0.0.1:${OAUTH_PORT}/oauth/callback`;
 const UNAUTHORIZED_MESSAGE = "Dein Discord-Konto wurde noch nicht freigeschaltet. Bitte wende dich an den Administrator.";
 const DISCORD_USER_ID_PATTERN = /^\d{17,20}$/;
+const DISCORD_USERNAME_PATTERN = /^[a-z0-9_][a-z0-9_.]{0,30}[a-z0-9_]$/;
 const pendingAuthorizations = new Map();
 let supabase;
 let mainWindow;
@@ -911,6 +912,14 @@ function getDiscordIdentity(user) {
     : null;
 }
 
+function normalizeDiscordUsername(value) {
+  const username = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (!DISCORD_USERNAME_PATTERN.test(username) || username.includes("..")) {
+    throw new Error("Dein eindeutiger Discord-Benutzername konnte nicht gelesen werden. Bitte melde dich erneut mit Discord an.");
+  }
+  return username;
+}
+
 async function rejectSession(client, message) {
   const { error } = await client.auth.signOut({ scope: "local" });
   if (error) {
@@ -939,15 +948,39 @@ async function requireGhostCoreAccess(client, user) {
 
 async function syncProfile(client, user, discordId) {
   const identity = getDiscordIdentity(user);
-  const info = identity?.identity_data || user.user_metadata || {};
-  const username = info.user_name || info.username || user.email?.split("@")[0] || "Discord-Nutzer";
-  const displayName = info.full_name || info.global_name || info.name || username;
+  const info = {
+    ...(user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {}),
+    ...(identity?.identity_data && typeof identity.identity_data === "object" ? identity.identity_data : {}),
+  };
+  const username = normalizeDiscordUsername(info.user_name || info.username);
+  const displayNameValue = info.full_name || info.global_name || info.name || username;
+  const displayName = (typeof displayNameValue === "string" ? displayNameValue : username).trim().slice(0, 48) || username;
   const avatarUrl = info.avatar_url || info.picture || null;
-  const { error: profileError } = await client.from("profiles").upsert({
-    id: user.id, username, display_name: displayName, avatar_url: avatarUrl,
+  const profileValues = {
+    id: user.id, username, ghostcore_username: username, display_name: displayName, avatar_url: avatarUrl,
     updated_at: new Date().toISOString(),
-  }, { onConflict: "id" });
-  if (profileError) throw profileError;
+  };
+  const { error: profileError } = await client.from("profiles").upsert(profileValues, { onConflict: "id" });
+  let socialUsernameSynced = true;
+  if (profileError) {
+    const oldSchema = (profileError.code === "PGRST204" || profileError.code === "23514") &&
+      /ghostcore_username|profiles_ghostcore_username_format/i.test(
+        `${profileError.message || ""} ${profileError.constraint || ""}`,
+      );
+    const usernameConflict = profileError.code === "23505" &&
+      /profiles_ghostcore_username_lower_uidx/i.test(
+        `${profileError.message || ""} ${profileError.constraint || ""}`,
+      );
+    if (!oldSchema && !usernameConflict) throw profileError;
+    socialUsernameSynced = false;
+    if (oldSchema) {
+      const { error: fallbackError } = await client.from("profiles").upsert({
+        id: user.id, username, display_name: displayName, avatar_url: avatarUrl,
+        updated_at: profileValues.updated_at,
+      }, { onConflict: "id" });
+      if (fallbackError) throw fallbackError;
+    }
+  }
   const { data: linked, error: lookupError } = await client.from("linked_accounts")
     .select("id").eq("user_id", user.id).eq("provider", "discord").maybeSingle();
   if (lookupError) throw lookupError;
@@ -957,7 +990,7 @@ async function syncProfile(client, user, discordId) {
     });
     if (linkError) throw linkError;
   }
-  return { id: discordId, username, displayName, avatarUrl };
+  return { id: discordId, username, displayName, avatarUrl, socialUsernameSynced };
 }
 
 async function currentProfile() {
@@ -1010,7 +1043,10 @@ ipcMain.handle("gamemode:add-game", (event, gameId, profile) => gameModeForEvent
 ipcMain.handle("gamemode:remove-game", (event, gameId) => gameModeForEvent(event).removeSelectedGame(gameId));
 ipcMain.handle("gamemode:set-game-profile", (event, gameId, profile) => gameModeForEvent(event).setSelectedGameProfile(gameId, profile));
 ipcMain.handle("gamemode:request-elevation", event => gameModeForEvent(event).requestElevation());
-ipcMain.handle("social:start", event => socialServiceForEvent(event).start());
+ipcMain.handle("social:start", async event => {
+  await currentProfile();
+  return socialServiceForEvent(event).start();
+});
 ipcMain.handle("social:stop", event => socialServiceForEvent(event).stop());
 ipcMain.handle("social:profile", event => socialServiceForEvent(event).getProfile());
 ipcMain.handle("social:privacy", event => socialServiceForEvent(event).getPrivacy());
