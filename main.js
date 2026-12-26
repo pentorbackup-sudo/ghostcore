@@ -1,13 +1,15 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } = require("electron");
 const { createClient } = require("@supabase/supabase-js");
 const WebSocket = require("ws");
 const { autoUpdater } = require("electron-updater");
 const { execFile } = require("child_process");
 const { createGameLibrary } = require("./game-library");
+const { createGameModeService } = require("./game-mode-service");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
+const { createSocialService } = require("./social-service");
 
 const OAUTH_PORT = 43821;
 const REDIRECT_URI = `http://127.0.0.1:${OAUTH_PORT}/oauth/callback`;
@@ -19,6 +21,9 @@ let mainWindow;
 let updateWindow;
 let systemScanInFlight;
 let gameLibrary;
+let gameModeService;
+let socialService;
+let gameModeShutdownCompleted = false;
 let updateCheckInProgress = false;
 let allowUpdateWindowClose = false;
 let updaterState = {
@@ -44,9 +49,24 @@ function Read-RegistryValue {
 
 $os = Get-CimInstance -ClassName Win32_OperatingSystem
 $cpu = Get-CimInstance -ClassName Win32_Processor | Select-Object -First 1
+$cpuLoadPercent = if ($null -ne $cpu.LoadPercentage) { [int]$cpu.LoadPercentage } else { $null }
 $gpus = @(Get-CimInstance -ClassName Win32_VideoController | ForEach-Object { $_.Name } | Where-Object { $_ })
 $drive = Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' |
   Where-Object { $_.DeviceID -eq $env:SystemDrive } | Select-Object -First 1
+$drives = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' |
+  ForEach-Object {
+    [ordered]@{ name = $_.DeviceID; sizeBytes = [double]$_.Size; freeBytes = [double]$_.FreeSpace }
+  })
+$networkAdapter = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' |
+  Where-Object { $_.DefaultIPGateway } | Select-Object -First 1
+$securityProducts = @()
+$securityProductsAvailable = $true
+try {
+  $securityProducts = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop |
+    ForEach-Object { $_.displayName } | Where-Object { $_ })
+} catch {
+  $securityProductsAvailable = $false
+}
 $startupCount = @(Get-CimInstance -ClassName Win32_StartupCommand).Count
 $startupItems = @(Get-CimInstance -ClassName Win32_StartupCommand |
   Select-Object Name, Command, Location, User)
@@ -78,8 +98,19 @@ if ($drive) {
     cpuName = $cpu.Name
     cpuCores = $cpu.NumberOfCores
     cpuThreads = $cpu.NumberOfLogicalProcessors
+    cpuLoadPercent = $cpuLoadPercent
+    cpuTemperatureC = $null
     gpus = $gpus
+    gpuLoadPercent = $null
+    gpuTemperatureC = $null
     systemDrive = $driveInfo
+    drives = $drives
+    network = [ordered]@{
+      connected = [bool]$networkAdapter
+      adapter = if ($networkAdapter) { $networkAdapter.Description } else { $null }
+    }
+    securityProducts = $securityProducts
+    securityProductsAvailable = $securityProductsAvailable
     startupCount = $startupCount
     startupItems = $startupItems
     uptimeHours = $uptimeHours
@@ -267,9 +298,13 @@ function buildSystemScan(inventory) {
   const diskSizeBytes = numericValue(systemDrive?.sizeBytes);
   const diskFreeBytes = numericValue(systemDrive?.freeBytes);
   const diskFreePercent = diskSizeBytes > 0 && diskFreeBytes !== null ? diskFreeBytes / diskSizeBytes * 100 : null;
+  const diskFreeGiB = diskFreeBytes === null ? null : diskFreeBytes / (1024 ** 3);
+  const diskNeedsAttention = diskFreeGiB !== null &&
+    (diskFreeGiB < 25 || (diskFreePercent !== null && diskFreePercent < 10 && diskFreeGiB < 50));
   const startupCount = numericValue(rawSystem.startupCount);
   const uptimeHours = numericValue(rawSystem.uptimeHours);
   const processCount = numericValue(rawSystem.processCount);
+  const cpuLoadPercent = numericValue(rawSystem.cpuLoadPercent);
   const issues = [];
   let score = 100;
   let scoreFactors = 0;
@@ -279,59 +314,74 @@ function buildSystemScan(inventory) {
       score -= 25;
       issues.push({ severity:"critical", category:"Arbeitsspeicher", title:"Sehr wenig freier RAM", detail:`Nur ${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers sind frei.`, action:"Prüfe RAM-Auslastung und unnötige Autostartprogramme." });
     } else if (memoryFreePercent < 20) {
-      score -= 12;
+      score -= 15;
       issues.push({ severity:"high", category:"Arbeitsspeicher", title:"Arbeitsspeicher knapp", detail:`Noch ${memoryFreePercent.toFixed(0)} % RAM sind frei.`, action:"Beende nicht benötigte Programme oder prüfe den Autostart." });
-    } else if (memoryFreePercent < 35) {
+    } else if (memoryFreePercent < 30) {
+      score -= 8;
       issues.push({ severity:"medium", category:"Arbeitsspeicher", title:"Mittlere Speicherbelastung", detail:`${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers sind derzeit frei.`, action:"Bei Verzögerungen laufende Anwendungen kontrollieren." });
     }
   }
   if (diskFreePercent !== null) {
     scoreFactors += 1;
-    if (diskFreePercent < 5) {
+    if (diskFreeGiB !== null && diskFreeGiB < 8) {
       score -= 25;
-      issues.push({ severity:"critical", category:"Speicherplatz", title:"Systemlaufwerk kritisch voll", detail:`Nur ${diskFreePercent.toFixed(0)} % Speicher frei.`, action:"Nicht benötigte große Dateien oder Windows temporäre Daten prüfen." });
-    } else if (diskFreePercent < 10) {
+      issues.push({ severity:"critical", category:"Speicherplatz", title:"Systemlaufwerk kritisch voll", detail:`Nur ${diskFreeGiB.toFixed(1)} GB (${diskFreePercent.toFixed(0)} %) Speicher frei.`, action:"Windows-Speicherübersicht prüfen und nur selbst ausgewählte Dateien bereinigen." });
+    } else if (diskFreeGiB !== null && diskFreeGiB < 15) {
       score -= 18;
-      issues.push({ severity:"high", category:"Speicherplatz", title:"Wenig Platz auf dem Systemlaufwerk", detail:`Nur ${diskFreePercent.toFixed(0)} % Speicher frei.`, action:"Speicherplatz in den Windows-Einstellungen überprüfen." });
-    } else if (diskFreePercent < 20) {
-      score -= 10;
-      issues.push({ severity:"medium", category:"Speicherplatz", title:"Speicherplatz wird knapp", detail:`Noch ${diskFreePercent.toFixed(0)} % frei.`, action:"Große Dateien und nicht benötigte Downloads prüfen." });
+      issues.push({ severity:"high", category:"Speicherplatz", title:"Wenig Platz auf dem Systemlaufwerk", detail:`Nur ${diskFreeGiB.toFixed(1)} GB (${diskFreePercent.toFixed(0)} %) Speicher frei.`, action:"Speicherplatz in den Windows-Einstellungen überprüfen." });
+    } else if (diskNeedsAttention) {
+      score -= 8;
+      issues.push({ severity:"medium", category:"Speicherplatz", title:"Speicherplatz wird knapp", detail:`Noch ${diskFreeGiB.toFixed(1)} GB (${diskFreePercent.toFixed(0)} %) frei.`, action:"Große Dateien und nicht benötigte Downloads prüfen." });
     }
   }
   if (startupCount !== null) {
     scoreFactors += 1;
-    if (startupCount > 15) {
-      score -= 20;
-      issues.push({ severity:"high", category:"Autostart", title:"Sehr viele Autostart-Einträge", detail:`Windows meldet ${startupCount} Einträge.`, action:"Nur Programme entfernen, die beim Start nicht benötigt werden." });
-    } else if (startupCount > 8) {
-      score -= 10;
+    if (startupCount > 20) {
+      score -= 15;
+      issues.push({ severity:"high", category:"Autostart", title:"Viele Autostart-Einträge", detail:`Windows meldet ${startupCount} Einträge.`, action:"Prüfe im Task-Manager nur Apps, die du nicht direkt nach der Anmeldung brauchst." });
+    } else if (startupCount > 12) {
+      score -= 8;
       issues.push({ severity:"medium", category:"Autostart", title:"Mehrere Autostart-Einträge", detail:`Windows meldet ${startupCount} Einträge.`, action:"Programme prüfen, die das Hochfahren verlangsamen könnten." });
-    } else if (startupCount > 5) score -= 5;
+    } else if (startupCount > 8) score -= 4;
+  }
+  if (cpuLoadPercent !== null && cpuLoadPercent >= 90) {
+    issues.push({
+      severity:"medium", category:"Prozessor", title:"Prozessor gerade stark ausgelastet",
+      detail:`Windows meldet ${cpuLoadPercent} % CPU-Auslastung als Momentaufnahme; das ist kein Langzeitwert.`,
+      action:"Prüfe im Task-Manager, welche Anwendungen gerade Rechenleistung nutzen, und starte den Scan bei Bedarf erneut.",
+    });
   }
   if (rawSystem.pendingReboot === true) {
     issues.push({ severity:"medium", category:"Windows", title:"Neustart ausstehend", detail:"Windows meldet Änderungen, die einen Neustart erfordern.", action:"Ein Neustart kann offene Updates oder Treiberänderungen abschließen." });
   }
 
   const recommendations = [];
-  if (memoryFreePercent !== null && memoryFreePercent < 20) {
+  if (memoryFreePercent !== null && memoryFreePercent < 30) {
     recommendations.push({
-      severity: "high", category: "Speicher", title: "Arbeitsspeicher prüfen",
+      severity: memoryFreePercent < 20 ? "high" : "medium", category: "Speicher", title: "Arbeitsspeicher prüfen",
       detail: `Beim Scan waren ${memoryFreePercent.toFixed(0)} % des Arbeitsspeichers frei. Prüfe laufende Programme und den Autostart.`,
       action: "Task-Manager öffnen und Prozesse nach Speicherverbrauch sortieren.",
     });
   }
-  if (diskFreePercent !== null && diskFreePercent < 20) {
+  if (diskNeedsAttention && diskFreeGiB !== null && diskFreePercent !== null) {
     recommendations.push({
-      severity: diskFreePercent < 10 ? "high" : "medium", category: "Speicher", title: `Wenig freier Speicher auf ${systemDrive?.name || "dem Systemlaufwerk"}`,
-      detail: `Auf dem Systemlaufwerk sind ${diskFreePercent.toFixed(0)} % frei. Prüfe Windows Speicheroptimierung, bevor du Dateien löschst.`,
+      severity: diskFreeGiB < 15 ? "high" : "medium", category: "Speicher", title: `Freien Speicher auf ${systemDrive?.name || "dem Systemlaufwerk"} prüfen`,
+      detail: `Auf dem Systemlaufwerk sind ${diskFreeGiB.toFixed(1)} GB (${diskFreePercent.toFixed(0)} %) frei. Prüfe Windows Speicheroptimierung, bevor du Dateien löschst.`,
       action: "Windows Einstellungen → System → Speicher prüfen.",
     });
   }
-  if (startupCount !== null && startupCount > 8) {
+  if (startupCount !== null && startupCount > 12) {
     recommendations.push({
-      severity: startupCount > 15 ? "high" : "medium", category: "Autostart", title: "Autostart überprüfen",
+      severity: startupCount > 20 ? "high" : "medium", category: "Autostart", title: "Autostart überprüfen",
       detail: `Windows meldet ${startupCount} Autostart-Einträge. Deaktiviere nur Programme, die du nicht direkt nach dem Start brauchst.`,
       action: "Task-Manager → Autostart oder Windows Einstellungen → Apps → Autostart prüfen.",
+    });
+  }
+  if (cpuLoadPercent !== null && cpuLoadPercent >= 90) {
+    recommendations.push({
+      severity: "medium", category: "Prozessor", title: "Hohe CPU-Auslastung prüfen",
+      detail: `Die CPU-Auslastung lag während des Scans kurzzeitig bei ${cpuLoadPercent} %.`,
+      action: "Task-Manager öffnen oder den Scan nach kurzer Wartezeit wiederholen.",
     });
   }
   if (rawSystem.pendingReboot === true) {
@@ -360,9 +410,29 @@ function buildSystemScan(inventory) {
       cpuName: rawSystem.cpuName || "Nicht erkannt",
       cpuCores: numericValue(rawSystem.cpuCores),
       cpuThreads: numericValue(rawSystem.cpuThreads),
+      cpuLoadPercent,
+      cpuTemperatureC: numericValue(rawSystem.cpuTemperatureC),
       gpus: gpuNames.filter(name => typeof name === "string" && name.trim()),
+      gpuLoadPercent: numericValue(rawSystem.gpuLoadPercent),
+      gpuTemperatureC: numericValue(rawSystem.gpuTemperatureC),
       memory: { totalBytes: totalMemoryBytes, freeBytes: freeMemoryBytes },
       systemDrive,
+      drives: Array.isArray(rawSystem.drives)
+        ? rawSystem.drives.filter(drive => drive && typeof drive.name === "string")
+          .map(drive => ({
+            name: drive.name,
+            sizeBytes: numericValue(drive.sizeBytes),
+            freeBytes: numericValue(drive.freeBytes),
+          }))
+        : [],
+      network: {
+        connected: rawSystem.network?.connected === true,
+        adapter: typeof rawSystem.network?.adapter === "string" ? rawSystem.network.adapter : null,
+      },
+      securityProducts: Array.isArray(rawSystem.securityProducts)
+        ? rawSystem.securityProducts.filter(name => typeof name === "string" && name.trim()).slice(0, 12)
+        : [],
+      securityProductsAvailable: rawSystem.securityProductsAvailable === true,
       startupCount,
       startupItems: Array.isArray(rawSystem.startupItems)
         ? rawSystem.startupItems.filter(item => item && typeof item.Name === "string").slice(0, 20)
@@ -384,6 +454,63 @@ function buildSystemScan(inventory) {
       note: "Der Score bewertet freien RAM, freien Systemspeicher und die Anzahl der Autostart-Einträge. Er ist kein FPS- oder Benchmarkwert.",
     },
   };
+}
+
+function dashboardStatePath() {
+  return path.join(app.getPath("userData"), "dashboard-state.json");
+}
+
+function readDashboardState() {
+  const filePath = dashboardStatePath();
+  let contents;
+  try {
+    contents = fs.readFileSync(filePath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return { lastScan: null, history: [] };
+    throw error;
+  }
+  let stored;
+  try {
+    stored = JSON.parse(contents);
+  } catch (error) {
+    throw new Error(`Gespeicherte Dashboard-Daten sind ungültig: ${error.message}`);
+  }
+  if (!stored || typeof stored !== "object" || !Array.isArray(stored.history) ||
+      stored.lastScan !== null && typeof stored.lastScan !== "object") {
+    throw new Error("Gespeicherte Dashboard-Daten haben ein ungültiges Format.");
+  }
+  return {
+    lastScan: stored.lastScan || null,
+    history: stored.history.filter(item => item && typeof item.scannedAt === "string").slice(-60),
+  };
+}
+
+function saveDashboardState(state) {
+  const filePath = dashboardStatePath();
+  const temporaryPath = `${filePath}.tmp`;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(temporaryPath, JSON.stringify(state), { encoding: "utf8", mode: 0o600 });
+  try {
+    fs.renameSync(temporaryPath, filePath);
+  } catch (error) {
+    try { fs.unlinkSync(temporaryPath); } catch (cleanupError) {
+      if (cleanupError.code !== "ENOENT") console.error("Temporäre Dashboard-Datei konnte nicht entfernt werden:", cleanupError.message);
+    }
+    throw error;
+  }
+}
+
+function persistDashboardScan(result) {
+  const previous = readDashboardState();
+  const historyItem = {
+    scannedAt: result.scannedAt,
+    cpuLoadPercent: result.system.cpuLoadPercent,
+    gpuLoadPercent: result.system.gpuLoadPercent,
+  };
+  saveDashboardState({
+    lastScan: result,
+    history: [...previous.history, historyItem].slice(-60),
+  });
 }
 
 function scanWindowsSystem(webContents) {
@@ -410,6 +537,12 @@ function scanWindowsSystem(webContents) {
       try {
         sendProgress(72, "Registry und Dienste werden ausgewertet");
         const result = buildSystemScan(JSON.parse(stdout));
+        try {
+          persistDashboardScan(result);
+        } catch (storageError) {
+          result.persistenceWarning = `Der Scan war erfolgreich, konnte aber nicht lokal gespeichert werden: ${storageError.message}`;
+          console.error("Ghost Core: Scan-Ergebnis konnte nicht gespeichert werden:", storageError.message);
+        }
         sendProgress(92, "Probleme und Empfehlungen werden sortiert");
         sendProgress(100, "Systemscan abgeschlossen");
         resolve(result);
@@ -433,6 +566,29 @@ function gameLibraryForEvent(event) {
     throw new Error("Spielbibliothek-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
   }
   return requireGameLibrary();
+}
+
+function dashboardStateForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Dashboard-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  return readDashboardState();
+}
+
+function socialServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Sozialer Aufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!socialService) throw new Error("Der soziale Dienst ist noch nicht bereit.");
+  return socialService;
+}
+
+function gameModeForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Game-Mode-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!gameModeService) throw new Error("Der Game-Mode-Dienst ist noch nicht bereit.");
+  return gameModeService;
 }
 
 function readSupabaseConfig() {
@@ -521,10 +677,12 @@ function getSupabase() {
   return supabase;
 }
 
+const APP_ICON_PATH = path.join(__dirname, "app", "assets", "icon.ico");
+
 function createWindow() {
   const win = mainWindow = new BrowserWindow({
-    width: 1280, height: 820, minWidth: 1100, minHeight: 700,
-    frame: false, backgroundColor: "#07060b", title: "Ghost Core", show: false,
+    width: 1440, height: 900, minWidth: 860, minHeight: 600,
+    frame: false, backgroundColor: "#07060b", title: "Ghost Core", icon: APP_ICON_PATH, show: false,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, "app", "index.html"));
@@ -565,6 +723,7 @@ function createUpdateWindow() {
     alwaysOnTop: true,
     backgroundColor: "#07060b",
     title: "Update erforderlich",
+    icon: APP_ICON_PATH,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -808,26 +967,85 @@ async function currentProfile() {
   const user = data.session?.user;
   if (!user) return null;
   const discordId = await requireGhostCoreAccess(client, user);
-  return syncProfile(client, user, discordId);
+  const profile = await syncProfile(client, user, discordId);
+  return profile;
 }
 
 ipcMain.handle("discord:connect", event => connectDiscord(event.sender));
 ipcMain.handle("discord:get-profile", () => currentProfile());
+ipcMain.handle("system:dashboard-state", event => dashboardStateForEvent(event));
 ipcMain.handle("system:scan", event => scanWindowsSystem(event.sender));
 ipcMain.handle("games:list", event => gameLibraryForEvent(event).list());
+ipcMain.handle("games:recent", event => gameLibraryForEvent(event).recent());
+ipcMain.handle("games:icon", (event, gameId) => gameLibraryForEvent(event).getIcon(gameId));
 ipcMain.handle("games:add", async event => {
   const library = gameLibraryForEvent(event);
   const added = await library.add(BrowserWindow.fromWebContents(event.sender));
-  return added ? library.list() : null;
+  return added ? { id: added, games: await library.list() } : null;
 });
 ipcMain.handle("games:remove", (event, gameId) => gameLibraryForEvent(event).remove(gameId));
 ipcMain.handle("games:settings", (event, gameId) => gameLibraryForEvent(event).openSettings(gameId));
+ipcMain.handle("games:select-game-path", event =>
+  gameLibraryForEvent(event).selectGamePath(BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("games:select-artwork", event =>
+  gameLibraryForEvent(event).selectArtwork(BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("games:save-details", (event, gameId, details) =>
+  gameLibraryForEvent(event).saveDetails(gameId, details));
+ipcMain.handle("games:hidden-count", event => gameLibraryForEvent(event).hiddenGameCount());
+ipcMain.handle("games:restore-hidden", event => gameLibraryForEvent(event).restoreHiddenGames());
 ipcMain.handle("games:save-settings", (event, gameId, settings) =>
   gameLibraryForEvent(event).saveSettings(gameId, settings, BrowserWindow.fromWebContents(event.sender)));
 ipcMain.handle("games:reset-settings", (event, gameId) => gameLibraryForEvent(event).resetSettings(gameId));
 ipcMain.handle("games:background-options", event => gameLibraryForEvent(event).getBackgroundOptions());
 ipcMain.handle("games:launch", (event, gameId) =>
   gameLibraryForEvent(event).launch(gameId, BrowserWindow.fromWebContents(event.sender)));
+ipcMain.handle("gamemode:state", event => gameModeForEvent(event).getState());
+ipcMain.handle("gamemode:metrics", event => gameModeForEvent(event).getMetrics());
+ipcMain.handle("gamemode:enable", event => gameModeForEvent(event).enable());
+ipcMain.handle("gamemode:disable", event => gameModeForEvent(event).disable());
+ipcMain.handle("gamemode:set-profile", (event, profileId) => gameModeForEvent(event).setProfile(profileId));
+ipcMain.handle("gamemode:set-option", (event, optionId, enabled) => gameModeForEvent(event).setOption(optionId, enabled));
+ipcMain.handle("gamemode:set-auto", (event, enabled) => gameModeForEvent(event).setAutoActivate(enabled));
+ipcMain.handle("gamemode:add-game", (event, gameId, profile) => gameModeForEvent(event).addSelectedGame(gameId, profile));
+ipcMain.handle("gamemode:remove-game", (event, gameId) => gameModeForEvent(event).removeSelectedGame(gameId));
+ipcMain.handle("gamemode:set-game-profile", (event, gameId, profile) => gameModeForEvent(event).setSelectedGameProfile(gameId, profile));
+ipcMain.handle("gamemode:request-elevation", event => gameModeForEvent(event).requestElevation());
+ipcMain.handle("social:start", event => socialServiceForEvent(event).start());
+ipcMain.handle("social:stop", event => socialServiceForEvent(event).stop());
+ipcMain.handle("social:profile", event => socialServiceForEvent(event).getProfile());
+ipcMain.handle("social:privacy", event => socialServiceForEvent(event).getPrivacy());
+ipcMain.handle("social:update-profile", (event, username, displayName) =>
+  socialServiceForEvent(event).updateProfile(username, displayName));
+ipcMain.handle("social:update-privacy", (event, settings) =>
+  socialServiceForEvent(event).updatePrivacy(settings));
+ipcMain.handle("social:search-users", (event, query) =>
+  socialServiceForEvent(event).searchUsers(query));
+ipcMain.handle("social:list-connections", event => socialServiceForEvent(event).listConnections());
+ipcMain.handle("social:send-friend-request", (event, username) =>
+  socialServiceForEvent(event).sendFriendRequest(username));
+ipcMain.handle("social:respond-friend-request", (event, requestId, accept) =>
+  socialServiceForEvent(event).respondFriendRequest(requestId, accept));
+ipcMain.handle("social:remove-friend", (event, username) =>
+  socialServiceForEvent(event).removeFriend(username));
+ipcMain.handle("social:block-user", (event, username) =>
+  socialServiceForEvent(event).blockUser(username));
+ipcMain.handle("social:unblock-user", (event, username) =>
+  socialServiceForEvent(event).unblockUser(username));
+ipcMain.handle("social:list-blocks", event => socialServiceForEvent(event).listBlocks());
+ipcMain.handle("social:report-user", (event, username, category, details) =>
+  socialServiceForEvent(event).reportUser(username, category, details));
+ipcMain.handle("social:create-conversation", (event, username) =>
+  socialServiceForEvent(event).createConversation(username));
+ipcMain.handle("social:list-conversations", event => socialServiceForEvent(event).listConversations());
+ipcMain.handle("social:watch-conversation", (event, conversationId) =>
+  socialServiceForEvent(event).watchConversation(conversationId));
+ipcMain.handle("social:list-messages", (event, conversationId) =>
+  socialServiceForEvent(event).listMessages(conversationId));
+ipcMain.handle("social:send-message", (event, conversationId, body) =>
+  socialServiceForEvent(event).sendMessage(conversationId, body));
+ipcMain.handle("social:toggle-reaction", (event, messageId, conversationId, emoji) =>
+  socialServiceForEvent(event).toggleReaction(messageId, conversationId, emoji));
+ipcMain.handle("social:list-presence", event => socialServiceForEvent(event).listFriendPresence());
 ipcMain.handle("updater:get-state", () => updaterState);
 ipcMain.on("updater:retry", () => {
   updaterState = { status: "checking", version: "", releaseNotes: "Release Notes werden geprüft.", progress: 0, error: "" };
@@ -855,7 +1073,32 @@ ipcMain.on("win:toggle-maximize", event => {
 ipcMain.on("win:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
 
 app.whenReady().then(() => {
-  gameLibrary = createGameLibrary({ app, dialog, shell });
+  gameLibrary = createGameLibrary({ app, dialog, shell, nativeImage });
+  gameModeService = createGameModeService({
+    app,
+    getWindow: () => mainWindow,
+    getGameLibrary: requireGameLibrary,
+  });
+  gameModeService.init().catch(error =>
+    console.error("Ghost Core: Game Mode konnte nicht initialisiert werden:", error.message));
+  socialService = createSocialService({
+    getClient: getSupabase,
+    getWindow: () => mainWindow,
+    getGameLibrary: requireGameLibrary,
+  });
   configureAutoUpdates();
 });
-app.on("window-all-closed", () => app.quit());
+app.on("before-quit", event => {
+  socialService?.stop().catch(error =>
+    console.error("Ghost Core: sozialer Dienst konnte nicht sauber beendet werden:", error.message));
+  if (gameModeService && !gameModeShutdownCompleted) {
+    event.preventDefault();
+    gameModeShutdownCompleted = true;
+    gameModeService.shutdown()
+      .catch(error => console.error("Ghost Core: Game-Mode-Rollback beim Beenden fehlgeschlagen:", error.message))
+      .finally(() => app.quit());
+  }
+});
+app.on("window-all-closed", () => {
+  app.quit();
+});

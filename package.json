@@ -1,7 +1,7 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.2.4",
+  "version": "4.2.5",
   "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {
@@ -15,15 +15,23 @@
     "files": [
       "main.js",
       "game-library.js",
+      "game-mode-service.js",
+      "social-service.js",
       "preload.js",
       "supabase-config.json",
       "app/**/*"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "portable",
         "nsis"
       ]
+    },
+    "nsis": {
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
     },
     "directories": {
       "output": "dist"

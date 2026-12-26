@@ -4,12 +4,16 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
   <title>Update erforderlich</title>
+  <link rel="icon" type="image/png" href="assets/ghost-core-icon.png" />
   <style>
     :root{color-scheme:dark;font-family:"Segoe UI",Arial,sans-serif;background:#07060b;color:#f7f5ff}
     *{box-sizing:border-box}
     html,body{width:100%;height:100%;margin:0;overflow:hidden}
     body{display:grid;place-items:center;background:radial-gradient(circle at top,#17122a 0,#07060b 55%)}
     .window{width:620px;height:520px;padding:30px 34px;border:1px solid #30284a;border-radius:16px;background:#0d0b13;box-shadow:0 24px 70px rgba(0,0,0,.55);display:flex;flex-direction:column;-webkit-app-region:drag}
+    .brand-row{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+    .brand-row img{width:34px;height:34px;border-radius:9px;box-shadow:0 0 18px rgba(139,92,246,.52);display:block}
+    .brand-row span{font-size:12px;letter-spacing:.18em;color:#c4b5fd;font-weight:700}
     h1{font-size:26px;margin:0 0 6px}
     .subtitle{color:#aaa3bd;margin:0 0 22px;font-size:14px}
     .version{display:inline-block;padding:5px 9px;border-radius:999px;background:#211a36;color:#c4b5fd;font-family:Consolas,monospace;font-size:12px;margin-bottom:12px}
@@ -30,6 +34,7 @@
 </head>
 <body>
   <main class="window">
+    <div class="brand-row"><img src="assets/ghost-core-icon.png" alt="Ghost Core"><span>GHOST CORE</span></div>
     <h1>Update erforderlich</h1>
     <p class="subtitle" id="subtitle">Ghost Core prüft die neueste veröffentlichte Version.</p>
     <span class="version" id="version" hidden></span>

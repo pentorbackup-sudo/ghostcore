@@ -1,0 +1,4 @@
+- Ergänzt Online-Spielgrafiken aus festen offiziellen Quellen für Valorant, Roblox, Rocket League und erkannte Steam-Spiele. Bilder werden lokal zwischengespeichert; bei Fehlern bleiben lokale Icons und das Ghost-Core-Fallback verfügbar.
+- Das Dashboard lädt zuletzt gespielte Spiele aus lokalen Startdaten, ohne beim Start erneut Launcher-Verknüpfungen zu durchsuchen.
+- Ergänzt eine Supabase-Migration, die `social_get_profile()` samt Berechtigung sicherstellt und den PostgREST-Schema-Cache aktualisiert. Die Migration muss auf dem Supabase-Projekt angewendet werden.
+- Zeigt bei fehlender Supabase-RPC-Funktion konkrete Schritte zur Migration und zum Schema-Refresh.

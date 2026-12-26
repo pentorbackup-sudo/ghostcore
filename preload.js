@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("ghostAuth", {
 
 contextBridge.exposeInMainWorld("ghostSystem", {
   scanSystem: () => ipcRenderer.invoke("system:scan"),
+  getDashboardState: () => ipcRenderer.invoke("system:dashboard-state"),
   onScanProgress: callback => {
     if (typeof callback !== "function") return () => {};
     const listener = (_event, progress) => callback(progress);
@@ -38,11 +39,70 @@ contextBridge.exposeInMainWorld("ghostUpdater", {
 
 contextBridge.exposeInMainWorld("ghostGames", {
   list: () => ipcRenderer.invoke("games:list"),
+  recent: () => ipcRenderer.invoke("games:recent"),
+  getIcon: gameId => ipcRenderer.invoke("games:icon", gameId),
   add: () => ipcRenderer.invoke("games:add"),
   remove: gameId => ipcRenderer.invoke("games:remove", gameId),
   getSettings: gameId => ipcRenderer.invoke("games:settings", gameId),
+  selectGamePath: () => ipcRenderer.invoke("games:select-game-path"),
+  selectArtwork: () => ipcRenderer.invoke("games:select-artwork"),
+  saveDetails: (gameId, details) => ipcRenderer.invoke("games:save-details", gameId, details),
+  getHiddenCount: () => ipcRenderer.invoke("games:hidden-count"),
+  restoreHidden: () => ipcRenderer.invoke("games:restore-hidden"),
   saveSettings: (gameId, settings) => ipcRenderer.invoke("games:save-settings", gameId, settings),
   resetSettings: gameId => ipcRenderer.invoke("games:reset-settings", gameId),
   getBackgroundOptions: () => ipcRenderer.invoke("games:background-options"),
   launch: gameId => ipcRenderer.invoke("games:launch", gameId),
+});
+
+contextBridge.exposeInMainWorld("ghostGameMode", {
+  getState: () => ipcRenderer.invoke("gamemode:state"),
+  getMetrics: () => ipcRenderer.invoke("gamemode:metrics"),
+  enable: () => ipcRenderer.invoke("gamemode:enable"),
+  disable: () => ipcRenderer.invoke("gamemode:disable"),
+  setProfile: profileId => ipcRenderer.invoke("gamemode:set-profile", profileId),
+  setOption: (optionId, enabled) => ipcRenderer.invoke("gamemode:set-option", optionId, enabled),
+  setAutoActivate: enabled => ipcRenderer.invoke("gamemode:set-auto", enabled),
+  addGame: (gameId, profile) => ipcRenderer.invoke("gamemode:add-game", gameId, profile),
+  removeGame: gameId => ipcRenderer.invoke("gamemode:remove-game", gameId),
+  setGameProfile: (gameId, profile) => ipcRenderer.invoke("gamemode:set-game-profile", gameId, profile),
+  requestElevation: () => ipcRenderer.invoke("gamemode:request-elevation"),
+  onState: callback => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("gamemode:state", listener);
+    return () => ipcRenderer.removeListener("gamemode:state", listener);
+  },
+});
+
+contextBridge.exposeInMainWorld("ghostSocial", {
+  start: () => ipcRenderer.invoke("social:start"),
+  stop: () => ipcRenderer.invoke("social:stop"),
+  getProfile: () => ipcRenderer.invoke("social:profile"),
+  getPrivacy: () => ipcRenderer.invoke("social:privacy"),
+  updateProfile: (username, displayName) => ipcRenderer.invoke("social:update-profile", username, displayName),
+  updatePrivacy: settings => ipcRenderer.invoke("social:update-privacy", settings),
+  searchUsers: query => ipcRenderer.invoke("social:search-users", query),
+  listConnections: () => ipcRenderer.invoke("social:list-connections"),
+  sendFriendRequest: username => ipcRenderer.invoke("social:send-friend-request", username),
+  respondFriendRequest: (requestId, accept) => ipcRenderer.invoke("social:respond-friend-request", requestId, accept),
+  removeFriend: username => ipcRenderer.invoke("social:remove-friend", username),
+  blockUser: username => ipcRenderer.invoke("social:block-user", username),
+  unblockUser: username => ipcRenderer.invoke("social:unblock-user", username),
+  listBlocks: () => ipcRenderer.invoke("social:list-blocks"),
+  reportUser: (username, category, details) => ipcRenderer.invoke("social:report-user", username, category, details),
+  createConversation: username => ipcRenderer.invoke("social:create-conversation", username),
+  listConversations: () => ipcRenderer.invoke("social:list-conversations"),
+  watchConversation: conversationId => ipcRenderer.invoke("social:watch-conversation", conversationId),
+  listMessages: conversationId => ipcRenderer.invoke("social:list-messages", conversationId),
+  sendMessage: (conversationId, body) => ipcRenderer.invoke("social:send-message", conversationId, body),
+  toggleReaction: (messageId, conversationId, emoji) =>
+    ipcRenderer.invoke("social:toggle-reaction", messageId, conversationId, emoji),
+  listPresence: () => ipcRenderer.invoke("social:list-presence"),
+  onEvent: callback => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on("social:event", listener);
+    return () => ipcRenderer.removeListener("social:event", listener);
+  },
 });

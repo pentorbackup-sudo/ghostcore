@@ -1,8 +1,14 @@
 const fs = require("fs");
 const path = require("path");
+const https = require("https");
 const { execFile, spawn } = require("child_process");
-const { randomUUID } = require("crypto");
+const { createHash, randomUUID } = require("crypto");
 
+const TRUSTED_ARTWORK_HOSTS = new Set([
+  "cmsassets.rgpub.io",
+  "images.rbxcdn.com",
+  "cdn.cloudflare.steamstatic.com",
+]);
 const BLOCKED_PROCESS_NAMES = new Set([
   "system", "registry", "smss", "csrss", "wininit", "services", "lsass", "winlogon",
   "svchost", "fontdrvhost", "dwm", "sihost", "taskhostw", "explorer", "searchhost",
@@ -155,6 +161,21 @@ function isSafeExecutable(filePath) {
   return !isUnderPath(filePath, windows);
 }
 
+function isSafeArtwork(filePath) {
+  if (typeof filePath !== "string" || !path.isAbsolute(filePath) ||
+      ![".png", ".jpg", ".jpeg", ".webp"].includes(path.extname(filePath).toLowerCase()) ||
+      isWindowsAppsPath(filePath)) return false;
+  try {
+    const realPath = fs.realpathSync(filePath);
+    const windows = process.env.WINDIR || "C:\\Windows";
+    if (isWindowsAppsPath(realPath) || isUnderPath(realPath, windows)) return false;
+    const stat = fs.statSync(realPath);
+    return stat.isFile() && stat.size > 0 && stat.size < 5 * 1024 * 1024;
+  } catch {
+    return false;
+  }
+}
+
 function isLauncherExecutable(filePath) {
   return new Set([
     "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe",
@@ -202,10 +223,12 @@ function launcherForShortcut(shortcutName, targetPath, shortcutPath, appUserMode
   return SHORTCUT_ADAPTERS.find(adapter => adapter.matches(value, appUserModelId, targetPath))?.launcher || null;
 }
 
-function createGameLibrary({ app, dialog, shell }) {
+function createGameLibrary({ app, dialog, shell, nativeImage }) {
   const filePath = path.join(app.getPath("userData"), "game-library.json");
   const activeGames = new Map();
-  let store = { version: 1, manualGames: [], settingsById: {}, registrySnapshots: {} };
+  const approvedGamePaths = new Set();
+  const approvedArtworkPaths = new Set();
+  let store = { version: 1, manualGames: [], settingsById: {}, registrySnapshots: {}, recentlyPlayed: [], detailsById: {}, hiddenGameIds: [] };
 
   function loadStore() {
     const contents = safeReadText(filePath);
@@ -236,7 +259,8 @@ function createGameLibrary({ app, dialog, shell }) {
           id: game.id, name: game.name, launcher: "Manuell",
           installPath: path.dirname(executable), exePath: executable,
           status: fs.existsSync(executable) ? "installed" : "missing",
-          launch: { type: "exe", path: executable }, artwork: "",
+          launch: { type: "exe", path: executable },
+          artwork: isSafeArtwork(game.artwork) ? path.resolve(game.artwork) : "",
         };
       }
       const shortcutPath = path.resolve(String(game.launch.path || ""));
@@ -248,14 +272,35 @@ function createGameLibrary({ app, dialog, shell }) {
       return {
         id: game.id, name: game.name, launcher: typeof game.launcher === "string" ? game.launcher : "Manuell",
         status: fs.existsSync(shortcutPath) ? "installed" : "missing", installPath: exePath ? path.dirname(exePath) : "", exePath,
-        launch: { type: "shortcut", path: shortcutPath }, artwork: "",
+        launch: { type: "shortcut", path: shortcutPath },
+        artwork: isSafeArtwork(game.artwork) ? path.resolve(game.artwork) : "",
       };
     });
+    const detailsById = {};
+    if (parsed.detailsById && typeof parsed.detailsById === "object" && !Array.isArray(parsed.detailsById)) {
+      for (const [id, details] of Object.entries(parsed.detailsById)) {
+        if (!/^[a-z]+:[A-Za-z0-9._:-]{1,180}$/.test(id) || !details || typeof details !== "object") continue;
+        const name = typeof details.name === "string" && details.name.trim().length <= 120
+          ? details.name.trim() : "";
+        const artwork = isSafeArtwork(details.artwork) ? path.resolve(details.artwork) : "";
+        if (name || artwork) detailsById[id] = { name, artwork };
+      }
+    }
     store = {
       version: 1,
       manualGames: manualGames.slice(0, 500),
       settingsById: parsed.settingsById && typeof parsed.settingsById === "object" ? parsed.settingsById : {},
       registrySnapshots: parsed.registrySnapshots && typeof parsed.registrySnapshots === "object" ? parsed.registrySnapshots : {},
+      detailsById,
+      hiddenGameIds: Array.isArray(parsed.hiddenGameIds)
+        ? [...new Set(parsed.hiddenGameIds.filter(id => typeof id === "string" && /^[a-z]+:[A-Za-z0-9._:-]{1,180}$/.test(id)))].slice(0, 2000)
+        : [],
+      recentlyPlayed: Array.isArray(parsed.recentlyPlayed)
+        ? parsed.recentlyPlayed.filter(entry =>
+          entry && typeof entry.id === "string" && typeof entry.name === "string" &&
+          typeof entry.launcher === "string" && typeof entry.lastPlayedAt === "string")
+          .slice(0, 50)
+        : [],
     };
   }
 
@@ -296,23 +341,189 @@ function createGameLibrary({ app, dialog, shell }) {
     }
   }
 
-  async function makeIcon(executablePath, existingArtwork) {
+  function recordRecentlyPlayed(game) {
+    let launch = null;
+    if (game.launch?.type === "steam" && /^\d{1,12}$/.test(String(game.launch.appId))) {
+      launch = { type: "steam", appId: String(game.launch.appId) };
+    } else if (game.launch?.type === "epic" && /^[A-Za-z0-9_-]{1,128}$/.test(game.launch.appName)) {
+      launch = { type: "epic", appName: game.launch.appName };
+    } else if (game.launch?.type === "shortcut" &&
+        typeof game.launch.path === "string" && path.isAbsolute(game.launch.path) &&
+        path.extname(game.launch.path).toLowerCase() === ".lnk") {
+      launch = { type: "shortcut", path: game.launch.path };
+    } else if (game.launch?.type === "exe" && isSafeExecutable(game.launch.path)) {
+      launch = { type: "exe", path: game.launch.path };
+    }
+    const recent = {
+      id: game.id,
+      name: game.name,
+      launcher: game.launcher,
+      lastPlayedAt: new Date().toISOString(),
+      ...(launch ? { launch } : {}),
+    };
+    store.recentlyPlayed = [
+      recent,
+      ...store.recentlyPlayed.filter(entry => entry.id !== game.id),
+    ].slice(0, 50);
+    saveStore();
+  }
+
+  function gameArtworkUrls(game) {
+    const name = String(game?.name || "").trim().toLowerCase();
+    if (/\bvalorant\b/.test(name)) {
+      return [
+        "https://cmsassets.rgpub.io/sanity/images/dsfx7636/news/cbf4460132cdfeb2a97fad5f9dd25ba0bc058f76-128x128.png?accountingTag=VAL",
+      ];
+    }
+    if (/\broblox\b/.test(name)) {
+      return ["https://images.rbxcdn.com/fc3f3e3158fc20ebb5ccc972064ebfe6.png"];
+    }
+    if (/\brocket\s*league\b/.test(name)) {
+      return [
+        "https://cdn.cloudflare.steamstatic.com/steam/apps/252950/logo.png",
+        "https://cdn.cloudflare.steamstatic.com/steam/apps/252950/header.jpg",
+      ];
+    }
+    if (game?.launch?.type === "steam" && /^\d{1,12}$/.test(String(game.launch.appId))) {
+      const appId = String(game.launch.appId);
+      return [
+        `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/logo.png`,
+        `https://cdn.cloudflare.steamstatic.com/steam/apps/${appId}/header.jpg`,
+      ];
+    }
+    return [];
+  }
+
+  async function cacheOfficialArtwork(url) {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.protocol !== "https:" || !TRUSTED_ARTWORK_HOSTS.has(parsedUrl.hostname)) {
+      throw new Error("Nicht erlaubte Quelle für Spielgrafiken.");
+    }
+
+    const cacheDirectory = path.join(app.getPath("userData"), "artwork-cache");
+    const cacheKey = createHash("sha256").update(url).digest("hex");
+    const extension = path.extname(parsedUrl.pathname).toLowerCase();
+    const cachePath = path.join(cacheDirectory, `${cacheKey}${extension}`);
+    try {
+      const stat = fs.statSync(cachePath);
+      if (stat.isFile() && stat.size > 0 && stat.size <= 3 * 1024 * 1024) return cachePath;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+
+    return new Promise((resolve, reject) => {
+      const request = https.get(parsedUrl, response => {
+        if (response.statusCode !== 200) {
+          response.resume();
+          reject(new Error(`Bildquelle antwortete mit HTTP ${response.statusCode || "unbekannt"}.`));
+          return;
+        }
+        const contentType = String(response.headers["content-type"] || "").split(";")[0].toLowerCase();
+        const supportedTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+        if (!supportedTypes.has(contentType)) {
+          response.resume();
+          reject(new Error("Bildquelle lieferte kein unterstütztes Bildformat."));
+          return;
+        }
+        const chunks = [];
+        let totalBytes = 0;
+        response.on("data", chunk => {
+          totalBytes += chunk.length;
+          if (totalBytes > 3 * 1024 * 1024) {
+            request.destroy(new Error("Spielgrafik überschreitet die erlaubte Größe."));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        response.once("error", reject);
+        response.once("end", () => {
+          if (!totalBytes) {
+            reject(new Error("Bildquelle lieferte eine leere Datei."));
+            return;
+          }
+          try {
+            fs.mkdirSync(cacheDirectory, { recursive: true });
+            const temporaryPath = `${cachePath}.tmp`;
+            fs.writeFileSync(temporaryPath, Buffer.concat(chunks), { mode: 0o600 });
+            fs.renameSync(temporaryPath, cachePath);
+            resolve(cachePath);
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
+      request.setTimeout(8000, () => request.destroy(new Error("Zeitüberschreitung beim Laden der Spielgrafik.")));
+      request.once("error", reject);
+    });
+  }
+
+  function imageToPngData(image) {
+    if (!image || image.isEmpty()) return "";
+    const { width, height } = image.getSize();
+    const scale = Math.min(1, 320 / Math.max(1, width), 240 / Math.max(1, height));
+    const thumbnail = scale < 1
+      ? image.resize({
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
+        quality: "good",
+      })
+      : image;
+    const data = thumbnail.toPNG();
+    return data.length <= 200 * 1024 ? `data:image/png;base64,${data.toString("base64")}` : "";
+  }
+
+  async function makeIcon(executablePath, existingArtwork, game) {
+    const artworkErrors = [];
+    for (const url of gameArtworkUrls(game)) {
+      try {
+        const cachedPath = await cacheOfficialArtwork(url);
+        const image = nativeImage?.createFromPath(cachedPath);
+        const data = imageToPngData(image);
+        if (data) return data;
+        artworkErrors.push("Die geladene Spielgrafik konnte nicht verarbeitet werden.");
+      } catch (error) {
+        artworkErrors.push(error.message);
+      }
+    }
+    if (artworkErrors.length) {
+      console.warn(`Online-Spielgrafik für ${game?.name || "Spiel"} nicht verfügbar: ${artworkErrors.join(" ")}`);
+    }
     if (existingArtwork) {
       try {
         const ext = path.extname(existingArtwork).toLowerCase();
         if ([".png", ".jpg", ".jpeg", ".webp"].includes(ext)) {
           const stat = fs.statSync(existingArtwork);
           if (stat.isFile() && stat.size < 5 * 1024 * 1024) {
-            return `data:${ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg"};base64,${fs.readFileSync(existingArtwork).toString("base64")}`;
+            const image = nativeImage?.createFromPath(existingArtwork);
+            if (image && !image.isEmpty()) {
+              const { width, height } = image.getSize();
+              const scale = Math.min(1, 320 / Math.max(1, width), 240 / Math.max(1, height));
+              const thumbnail = scale < 1
+                ? image.resize({
+                  width: Math.max(1, Math.round(width * scale)),
+                  height: Math.max(1, Math.round(height * scale)),
+                  quality: "good",
+                })
+                : image;
+              const data = thumbnail.toJPEG(76);
+              if (data.length <= 200 * 1024) return `data:image/jpeg;base64,${data.toString("base64")}`;
+            }
           }
         }
-      } catch {}
+      } catch (error) {
+        console.warn(`Spielgrafik konnte nicht verarbeitet werden: ${error.message}`);
+      }
     }
     if (executablePath && fs.existsSync(executablePath)) {
       try {
-        const image = await app.getFileIcon(executablePath, { size: "small" });
-        if (!image.isEmpty()) return image.toDataURL();
-      } catch {}
+        const image = await app.getFileIcon(executablePath, { size: "large" });
+        if (!image.isEmpty()) {
+          const data = image.resize({ width: 96, height: 96, quality: "good" }).toPNG();
+          if (data.length <= 128 * 1024) return `data:image/png;base64,${data.toString("base64")}`;
+        }
+      } catch (error) {
+        console.warn(`Spielsymbol konnte nicht gelesen werden: ${error.message}`);
+      }
     }
     return "";
   }
@@ -428,42 +639,108 @@ function createGameLibrary({ app, dialog, shell }) {
     return found;
   }
 
+  async function readShortcutsBatch(shortcutPaths) {
+    if (process.platform !== "win32" || !shortcutPaths.length) return new Map();
+    const script = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+$wscript = New-Object -ComObject WScript.Shell
+$shellApp = New-Object -ComObject Shell.Application
+$out = @()
+foreach ($p in @($data.paths)) {
+  try {
+    $sc = $wscript.CreateShortcut([string]$p)
+    $aumid = ''
+    try {
+      $dir = [IO.Path]::GetDirectoryName([string]$p)
+      $leaf = [IO.Path]::GetFileName([string]$p)
+      $folder = $shellApp.Namespace($dir)
+      if ($folder) {
+        $item = $folder.ParseName($leaf)
+        if ($item) {
+          $val = $item.ExtendedProperty('System.AppUserModel.ID')
+          if ($null -ne $val) { $aumid = [string]$val }
+        }
+      }
+    } catch {}
+    $out += [ordered]@{
+      path = [string]$p
+      target = if ($sc.TargetPath) { [string]$sc.TargetPath } else { '' }
+      appUserModelId = $aumid
+    }
+  } catch {}
+}
+[ordered]@{ items = $out } | ConvertTo-Json -Compress -Depth 4
+`;
+    const map = new Map();
+    const CHUNK = 120;
+    for (let i = 0; i < shortcutPaths.length; i += CHUNK) {
+      const slice = shortcutPaths.slice(i, i + CHUNK);
+      try {
+        const res = await getPowerShellJson(script, { paths: slice }, 15000);
+        const items = Array.isArray(res?.items) ? res.items : [];
+        for (const item of items) {
+          if (item && typeof item.path === "string") {
+            map.set(item.path, {
+              target: typeof item.target === "string" ? item.target : "",
+              appUserModelId: typeof item.appUserModelId === "string" ? item.appUserModelId : "",
+            });
+          }
+        }
+      } catch (error) {
+        console.error("Ghost Core: Verknüpfungen konnten teilweise nicht gelesen werden:", error.message);
+      }
+    }
+    return map;
+  }
+
+  async function readShortcutSafe(shortcutPath) {
+    const map = await readShortcutsBatch([shortcutPath]);
+    return map.get(shortcutPath) || null;
+  }
+
   async function discoverLauncherShortcuts() {
     const roots = [
       process.env.ProgramData && path.join(process.env.ProgramData, "Microsoft", "Windows", "Start Menu", "Programs"),
       process.env.APPDATA && path.join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs"),
     ].filter(Boolean);
     const games = [];
-    let count = 0;
+    const allShortcuts = [];
     for (const root of roots) {
-      for (const shortcutPath of findShortcutFiles(root)) {
-        if (++count > 2500) break;
-        let shortcut;
-        try { shortcut = shell.readShortcutLink(shortcutPath); }
-        catch { continue; }
-        const targetPath = typeof shortcut.target === "string" ? path.resolve(shortcut.target) : "";
-        const launcher = launcherForShortcut(
-          path.basename(shortcutPath, ".lnk"),
-          targetPath,
-          shortcutPath,
-          shortcut.appUserModelId,
-        );
-        if (!launcher) continue;
-        const isPackagedXboxShortcut = launcher === "Xbox" &&
-          path.basename(targetPath).toLowerCase() === "explorer.exe" && Boolean(shortcut.appUserModelId);
-        if (!isSafeExecutable(targetPath) && !isPackagedXboxShortcut) continue;
-        const name = path.basename(shortcutPath, ".lnk").replace(/\s+-\s*(riot client|ea app|ubisoft connect|battle\.net)$/i, "").trim();
-        if (/^(riot client|ea app|ubisoft connect|battle\.net|steam|epic games launcher)$/i.test(name)) continue;
-        if (!name) continue;
-        const canTuneExe = isSafeExecutable(targetPath) && fs.existsSync(targetPath) && !isLauncherExecutable(targetPath);
-        games.push({
-          id: `shortcut:${Buffer.from(normalizePath(shortcutPath)).toString("hex").slice(0, 120)}`,
-          name, launcher, status: "installed", installPath: canTuneExe ? path.dirname(targetPath) : "",
-          exePath: canTuneExe ? targetPath : null,
-          launch: { type: "shortcut", path: shortcutPath },
-          artwork: "",
-        });
+      const shortcuts = findShortcutFiles(root);
+      for (const shortcutPath of shortcuts) {
+        if (allShortcuts.length >= 2500) break;
+        allShortcuts.push(shortcutPath);
       }
+    }
+    const shortcutMap = await readShortcutsBatch(allShortcuts);
+    for (const shortcutPath of allShortcuts) {
+      const shortcut = shortcutMap.get(shortcutPath);
+      if (!shortcut) continue;
+      const targetPath = typeof shortcut.target === "string" && shortcut.target ? path.resolve(shortcut.target) : "";
+      const launcher = launcherForShortcut(
+        path.basename(shortcutPath, ".lnk"),
+        targetPath,
+        shortcutPath,
+        shortcut.appUserModelId,
+      );
+      if (!launcher) continue;
+      const isPackagedXboxShortcut = launcher === "Xbox" &&
+        path.basename(targetPath).toLowerCase() === "explorer.exe" && Boolean(shortcut.appUserModelId);
+      if (!isSafeExecutable(targetPath) && !isPackagedXboxShortcut) continue;
+      const name = path.basename(shortcutPath, ".lnk").replace(/\s+-\s*(riot client|ea app|ubisoft connect|battle\.net)$/i, "").trim();
+      if (/^(riot client|ea app|ubisoft connect|battle\.net|steam|epic games launcher)$/i.test(name)) continue;
+      if (!name) continue;
+      const canTuneExe = isSafeExecutable(targetPath) && fs.existsSync(targetPath) && !isLauncherExecutable(targetPath);
+      games.push({
+        id: `shortcut:${Buffer.from(normalizePath(shortcutPath)).toString("hex").slice(0, 120)}`,
+        name, launcher, status: "installed", installPath: canTuneExe ? path.dirname(targetPath) : "",
+        exePath: canTuneExe ? targetPath : null,
+        launch: { type: "shortcut", path: shortcutPath },
+        artwork: "",
+      });
     }
     return games;
   }
@@ -480,22 +757,32 @@ function createGameLibrary({ app, dialog, shell }) {
     const detected = await discoverGames();
     const games = [...detected, ...store.manualGames];
     const output = [];
+    const hidden = new Set(store.hiddenGameIds);
     for (const game of games) {
       validateGameId(game.id);
-      const settings = getSettings(game.id, game);
+      if (hidden.has(game.id)) continue;
+      const details = store.detailsById[game.id] || {};
+      const merged = {
+        ...game,
+        name: details.name || game.name,
+        artwork: details.artwork || game.artwork || "",
+      };
+      const settings = getSettings(game.id, merged);
       output.push({
-        id: game.id,
-        name: game.name,
-        launcher: game.launcher,
-        status: game.status || "installed",
-        installPath: game.installPath || "",
-        exePath: game.exePath || null,
-        launch: game.launch,
-        iconData: await makeIcon(game.exePath, game.artwork),
+        ...merged,
+        status: merged.status || "installed",
+        installPath: merged.installPath || "",
+        exePath: merged.exePath || null,
         settings,
       });
     }
     return output;
+  }
+
+  async function getGameIcon(gameId) {
+    validateGameId(gameId);
+    const game = findInstalledGame(gameId);
+    return makeIcon(game.exePath, game.artwork, game);
   }
 
   async function addGame(parentWindow) {
@@ -520,8 +807,9 @@ function createGameLibrary({ app, dialog, shell }) {
         launch: { type: "exe", path: realPath }, artwork: "",
       };
     } else if (ext === ".lnk") {
-      const shortcut = shell.readShortcutLink(selectedPath);
-      const targetPath = typeof shortcut.target === "string" ? path.resolve(shortcut.target) : "";
+      const shortcut = await readShortcutSafe(selectedPath);
+      if (!shortcut) throw new Error("Die ausgewählte Verknüpfung konnte nicht sicher gelesen werden.");
+      const targetPath = typeof shortcut.target === "string" && shortcut.target ? path.resolve(shortcut.target) : "";
       const safeTarget = isSafeExecutable(targetPath) && !isLauncherExecutable(targetPath) && fs.existsSync(targetPath) ? fs.realpathSync(targetPath) : null;
       const detectedLauncher = launcherForShortcut(path.basename(selectedPath, ".lnk"), targetPath, selectedPath, shortcut.appUserModelId);
       game = {
@@ -535,24 +823,169 @@ function createGameLibrary({ app, dialog, shell }) {
     } else {
       throw new Error("Bitte eine EXE-Datei oder Windows-Verknüpfung auswählen.");
     }
-    store.manualGames = store.manualGames.filter(entry => normalizePath(entry.launch.path) !== normalizePath(game.launch.path));
+    if (store.manualGames.some(entry => normalizePath(entry.launch.path) === normalizePath(game.launch.path))) {
+      throw new Error("Dieses Spiel ist bereits in deiner Bibliothek.");
+    }
     store.manualGames.push(game);
     saveStore();
-    const games = await listGames();
-    return games.find(entry => entry.id === game.id) || null;
+    return game.id;
   }
 
   async function removeGame(gameId) {
     validateGameId(gameId);
     loadStore();
     const game = store.manualGames.find(entry => entry.id === gameId);
-    if (!game) throw new Error("Nur manuell hinzugefügte Spiele können aus der Bibliothek entfernt werden.");
-    await restoreFullscreen(gameId, game.exePath);
-    store.manualGames = store.manualGames.filter(entry => entry.id !== gameId);
+    const detectedGame = activeGames.get(gameId);
+    if (!game && !detectedGame) throw new Error("Das Spiel ist nicht in der geladenen Bibliothek.");
+    await restoreFullscreen(gameId, game?.exePath || detectedGame?.exePath);
+    if (game) {
+      store.manualGames = store.manualGames.filter(entry => entry.id !== gameId);
+    } else if (!store.hiddenGameIds.includes(gameId)) {
+      store.hiddenGameIds.push(gameId);
+    }
     delete store.settingsById[gameId];
     delete store.registrySnapshots[gameId];
+    delete store.detailsById[gameId];
+    store.recentlyPlayed = store.recentlyPlayed.filter(entry => entry.id !== gameId);
     saveStore();
     return true;
+  }
+
+  async function selectGamePath(parentWindow) {
+    const result = await dialog.showOpenDialog(parentWindow, {
+      title: "Startdatei für dieses Spiel auswählen",
+      properties: ["openFile"],
+      filters: [{ name: "Spiele und Verknüpfungen", extensions: ["exe", "lnk"] }],
+    });
+    if (result.canceled || result.filePaths.length !== 1) return null;
+    const selectedPath = path.resolve(result.filePaths[0]);
+    const extension = path.extname(selectedPath).toLowerCase();
+    if (extension === ".exe") {
+      const realPath = fs.realpathSync(selectedPath);
+      if (!isSafeExecutable(realPath) || !fs.statSync(realPath).isFile()) {
+        throw new Error("Systemordner und WindowsApps können nicht als Spielpfad verwendet werden.");
+      }
+      approvedGamePaths.add(normalizePath(realPath));
+      return realPath;
+    }
+    if (extension !== ".lnk" || !fs.statSync(selectedPath).isFile()) {
+      throw new Error("Bitte eine EXE-Datei oder Windows-Verknüpfung auswählen.");
+    }
+    approvedGamePaths.add(normalizePath(selectedPath));
+    return selectedPath;
+  }
+
+  async function selectArtwork(parentWindow) {
+    const result = await dialog.showOpenDialog(parentWindow, {
+      title: "Lokales Spielbild auswählen",
+      properties: ["openFile"],
+      filters: [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    });
+    if (result.canceled || result.filePaths.length !== 1) return null;
+    const selectedPath = path.resolve(result.filePaths[0]);
+    if (!isSafeArtwork(selectedPath)) {
+      throw new Error("Das Bild muss eine lokale PNG-, JPEG- oder WebP-Datei unter 5 MB sein und darf nicht aus einem Windows-Systemordner stammen.");
+    }
+    approvedArtworkPaths.add(normalizePath(selectedPath));
+    return selectedPath;
+  }
+
+  async function saveDetails(gameId, input) {
+    validateGameId(gameId);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw new Error("Ungültige Spielangaben.");
+    }
+    loadStore();
+    let game = activeGames.get(gameId);
+    if (!game) {
+      await list();
+      game = activeGames.get(gameId);
+    }
+    if (!game) throw new Error("Das Spiel ist nicht mehr in der Bibliothek.");
+
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (name.length < 1 || name.length > 120) throw new Error("Der Spielname muss 1 bis 120 Zeichen lang sein.");
+    const isManual = gameId.startsWith("manual:");
+    if (input.launchPath !== undefined) {
+      if (!isManual || typeof input.launchPath !== "string" ||
+          !approvedGamePaths.delete(normalizePath(path.resolve(input.launchPath)))) {
+        throw new Error("Der Startpfad muss über den Dateiauswahldialog gewählt werden und kann nur bei manuell hinzugefügten Spielen geändert werden.");
+      }
+      const selectedPath = path.resolve(input.launchPath);
+      const extension = path.extname(selectedPath).toLowerCase();
+      const manual = store.manualGames.find(entry => entry.id === gameId);
+      if (!manual) throw new Error("Der manuelle Spieleintrag wurde nicht gefunden.");
+      if (store.manualGames.some(entry => entry.id !== gameId &&
+          normalizePath(entry.launch.path) === normalizePath(selectedPath))) {
+        throw new Error("Diese Startdatei ist bereits einem anderen Spiel zugeordnet.");
+      }
+      await restoreFullscreen(gameId, manual.exePath);
+      if (extension === ".exe") {
+        const realPath = fs.realpathSync(selectedPath);
+        if (!isSafeExecutable(realPath) || !fs.statSync(realPath).isFile()) {
+          throw new Error("Systemordner und WindowsApps können nicht als Spielpfad verwendet werden.");
+        }
+        manual.launch = { type: "exe", path: realPath };
+        manual.launcher = "Manuell";
+        manual.exePath = realPath;
+        manual.installPath = path.dirname(realPath);
+        manual.status = "installed";
+      } else if (extension === ".lnk") {
+        if (!fs.statSync(selectedPath).isFile()) throw new Error("Die ausgewählte Verknüpfung ist nicht verfügbar.");
+        const shortcut = await readShortcutSafe(selectedPath);
+        if (!shortcut) throw new Error("Die ausgewählte Verknüpfung konnte nicht sicher gelesen werden.");
+        const targetPath = typeof shortcut.target === "string" && shortcut.target ? path.resolve(shortcut.target) : "";
+        const safeTarget = isSafeExecutable(targetPath) && !isLauncherExecutable(targetPath) && fs.existsSync(targetPath)
+          ? fs.realpathSync(targetPath) : null;
+        manual.launch = { type: "shortcut", path: selectedPath };
+        manual.launcher = launcherForShortcut(path.basename(selectedPath, ".lnk"), targetPath, selectedPath, shortcut.appUserModelId) || "Manuell";
+        manual.exePath = safeTarget;
+        manual.installPath = safeTarget ? path.dirname(safeTarget) : "";
+        manual.status = "installed";
+      } else {
+        throw new Error("Bitte eine EXE-Datei oder Windows-Verknüpfung auswählen.");
+      }
+      game = { ...game, ...manual, id: gameId };
+    }
+
+    if (input.artworkPath !== undefined) {
+      if (typeof input.artworkPath !== "string" ||
+          !approvedArtworkPaths.delete(normalizePath(path.resolve(input.artworkPath)))) {
+        throw new Error("Das Spielbild muss über den Dateiauswahldialog gewählt werden.");
+      }
+      const artworkPath = path.resolve(input.artworkPath);
+      if (!isSafeArtwork(artworkPath)) throw new Error("Das ausgewählte Spielbild ist nicht mehr verfügbar oder nicht zulässig.");
+      game.artwork = artworkPath;
+    } else if (input.clearArtwork === true) {
+      game.artwork = "";
+    }
+
+    if (isManual) {
+      const manual = store.manualGames.find(entry => entry.id === gameId);
+      manual.name = name;
+      manual.artwork = game.artwork || "";
+    } else {
+      const previous = store.detailsById[gameId] || {};
+      store.detailsById[gameId] = {
+        name,
+        artwork: input.clearArtwork === true ? "" : game.artwork || previous.artwork || "",
+      };
+    }
+    saveStore();
+    await list();
+    return openSettings(gameId);
+  }
+
+  function hiddenGameCount() {
+    loadStore();
+    return store.hiddenGameIds.length;
+  }
+
+  async function restoreHiddenGames() {
+    loadStore();
+    store.hiddenGameIds = [];
+    saveStore();
+    return list();
   }
 
   function findInstalledGame(gameId) {
@@ -813,11 +1246,13 @@ Get-CimInstance Win32_Process | Where-Object {
       if (game.launch.type === "steam") {
         if (!/^\d{1,12}$/.test(String(game.launch.appId))) throw new Error("Ungültige Steam-Spiel-ID.");
         await shell.openExternal(`steam://rungameid/${game.launch.appId}`);
+        recordRecentlyPlayed(game);
         return { canceled: false, started: true, mode: "launcher", priorityApplied: false, restoreOnExit: false };
       }
       if (game.launch.type === "epic") {
         if (!/^[A-Za-z0-9_-]{1,128}$/.test(game.launch.appName)) throw new Error("Ungültige Epic-Spiel-ID.");
         await shell.openExternal(`com.epicgames.launcher://apps/${encodeURIComponent(game.launch.appName)}?action=launch&silent=true`);
+        recordRecentlyPlayed(game);
         return { canceled: false, started: true, mode: "launcher", priorityApplied: false, restoreOnExit: false };
       }
       if (game.launch.type === "shortcut") {
@@ -826,6 +1261,7 @@ Get-CimInstance Win32_Process | Where-Object {
         }
         const openError = await shell.openPath(game.launch.path);
         if (openError) throw new Error(openError);
+        recordRecentlyPlayed(game);
         return { canceled: false, started: true, mode: "shortcut", priorityApplied: false, restoreOnExit: false };
       }
       if (game.launch.type !== "exe" || !isSafeExecutable(game.exePath) || !fs.existsSync(game.exePath)) {
@@ -848,12 +1284,14 @@ Get-CimInstance Win32_Process | Where-Object {
         await restoreOnce();
         throw new Error("Windows hat den Spielprozess nicht gestartet.");
       }
+      recordRecentlyPlayed(game);
       let priorityApplied = false;
       if (started && settings.priorityEnabled) {
         try {
           await getPowerShellJson(POWERSHELL_PROCESS_ACTION, {
             action: "priority", pid: child.pid, path: executable,
             priority: settings.priority === "AboveNormal" ? "AboveNormal" : "Normal",
+            lastPlayedAt: store.recentlyPlayed.find(entry => entry.id === game.id)?.lastPlayedAt || null,
           });
           priorityApplied = true;
         } catch (error) {
@@ -874,21 +1312,143 @@ Get-CimInstance Win32_Process | Where-Object {
   async function openSettings(gameId) {
     loadStore();
     const game = findInstalledGame(gameId);
-    return { game: { id: game.id, name: game.name, launcher: game.launcher, exePath: game.exePath }, settings: getSettings(gameId, game) };
+    return {
+      game: {
+        id: game.id,
+        name: game.name,
+        launcher: game.launcher,
+        exePath: game.exePath,
+        launchPath: game.launch?.path || "",
+        isManual: game.id.startsWith("manual:"),
+        hasArtwork: Boolean(game.artwork),
+      },
+      settings: getSettings(gameId, game),
+    };
   }
 
   async function list() {
     const games = await listGames();
     activeGames.clear();
     for (const game of games) activeGames.set(game.id, game);
-    return games;
+    return games.map(({ artwork, ...game }) => ({ ...game, hasArtwork: Boolean(artwork) }));
+  }
+
+  async function recent(limit = 6) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 12) {
+      throw new Error("Ungültige Anzahl zuletzt gespielter Spiele.");
+    }
+    loadStore();
+    const hidden = new Set(store.hiddenGameIds);
+    for (const game of store.manualGames) activeGames.set(game.id, game);
+    const recentGames = [];
+    for (const entry of store.recentlyPlayed) {
+      if (hidden.has(entry.id)) continue;
+      let game = activeGames.get(entry.id) || null;
+      if (!game) {
+        let launch = entry.launch;
+        if (!launch && /^steam:\d{1,12}$/.test(entry.id)) {
+          launch = { type: "steam", appId: entry.id.slice("steam:".length) };
+        } else if (!launch && /^epic:[A-Za-z0-9_-]{1,128}$/.test(entry.id)) {
+          launch = { type: "epic", appName: entry.id.slice("epic:".length) };
+        } else if (!launch && /^shortcut:[a-f0-9]{2,240}$/i.test(entry.id)) {
+          const shortcutPath = Buffer.from(entry.id.slice("shortcut:".length), "hex").toString("utf8");
+          if (path.isAbsolute(shortcutPath) && path.extname(shortcutPath).toLowerCase() === ".lnk") {
+            launch = { type: "shortcut", path: shortcutPath };
+          }
+        }
+        if (launch?.type === "exe" && isSafeExecutable(launch.path) && fs.existsSync(launch.path)) {
+          game = {
+            id: entry.id, name: entry.name, launcher: entry.launcher, status: "installed",
+            installPath: path.dirname(launch.path), exePath: launch.path, launch, artwork: "",
+          };
+        } else if (launch?.type === "shortcut" && typeof launch.path === "string" &&
+            path.isAbsolute(launch.path) && path.extname(launch.path).toLowerCase() === ".lnk" &&
+            fs.existsSync(launch.path)) {
+          game = {
+            id: entry.id, name: entry.name, launcher: entry.launcher, status: "installed",
+            installPath: "", exePath: null, launch, artwork: "",
+          };
+        } else if (launch?.type === "steam" && /^\d{1,12}$/.test(String(launch.appId))) {
+          game = {
+            id: entry.id, name: entry.name, launcher: entry.launcher, status: "installed",
+            installPath: "", exePath: null, launch: { type: "steam", appId: String(launch.appId) }, artwork: "",
+          };
+        } else if (launch?.type === "epic" && /^[A-Za-z0-9_-]{1,128}$/.test(launch.appName)) {
+          game = {
+            id: entry.id, name: entry.name, launcher: entry.launcher, status: "installed",
+            installPath: "", exePath: null, launch: { type: "epic", appName: launch.appName }, artwork: "",
+          };
+        }
+      }
+      if (!game || game.status !== "installed") continue;
+      const details = store.detailsById[game.id] || {};
+      game = {
+        ...game,
+        name: details.name || game.name,
+        artwork: details.artwork || game.artwork || "",
+        settings: getSettings(game.id, game),
+      };
+      activeGames.set(game.id, game);
+      const { artwork, ...publicGame } = game;
+      recentGames.push({ ...publicGame, hasArtwork: Boolean(artwork) });
+      if (recentGames.length >= limit) break;
+    }
+    return recentGames;
+  }
+
+  async function getRunningGame() {
+    if (process.platform !== "win32") return null;
+    const games = await list();
+    const candidates = games
+      .filter(game => game.status === "installed")
+      .map(game => ({
+        id: game.id,
+        name: game.name,
+        exePath: game.exePath && isSafeExecutable(game.exePath) ? path.resolve(game.exePath) : "",
+      }))
+      .filter(game => game.exePath)
+      .slice(0, 300);
+    if (!candidates.length) return null;
+
+    const script = String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+$byPath = @{}
+foreach ($game in @($data.games)) {
+  if ($game.exePath) { $byPath[[IO.Path]::GetFullPath([string]$game.exePath).ToLowerInvariant()] = $game }
+}
+$match = $null
+foreach ($process in @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.ExecutablePath })) {
+  $actual = [IO.Path]::GetFullPath([string]$process.ExecutablePath)
+  $match = $byPath[$actual.ToLowerInvariant()]
+  if ($match) { break }
+}
+if ($match) {
+  [ordered]@{ id = [string]$match.id } | ConvertTo-Json -Compress
+} else {
+  'null'
+}
+`;
+    const match = await getPowerShellJson(script, { games: candidates }, 15000);
+    return typeof match?.id === "string"
+      ? games.find(game => game.id === match.id) || null
+      : null;
   }
 
   return {
     list,
+    recent,
+    getRunningGame,
+    getIcon: getGameIcon,
     add: addGame,
     remove: removeGame,
     openSettings,
+    selectGamePath,
+    selectArtwork,
+    saveDetails,
+    hiddenGameCount,
+    restoreHiddenGames,
     saveSettings,
     resetSettings,
     getBackgroundOptions,

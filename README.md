@@ -10,17 +10,23 @@ Ghost Core ist eine Windows-App auf Electron-Basis. Beim Start liest ein lokaler
 
 ## Lokaler Systemscan
 
-Der Scan startet beim Öffnen der Desktop-App und kann im Dashboard oder auf einer Tweaking-Seite erneut gestartet werden. Er liest unter anderem Windows-/Hardwareinformationen, freien Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
+Nach der Anmeldung lädt Ghost Core zuerst das zuletzt gespeicherte Scan-Ergebnis. Nur wenn noch keines vorhanden ist, startet automatisch ein erster Scan. Weitere Prüfungen lassen sich im Dashboard, auf der Systemseite oder der Tweak-Statusseite auslösen. Der Scan liest unter anderem Windows-/Hardwareinformationen, freien Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
 
-Die Oberfläche zeigt zusätzlich Uptime, laufende Prozesse, ausstehende Neustarts, erkannte Autostartprogramme, priorisierte Probleme und konkrete manuelle Handlungsvorschläge. Der Fortschritt wird während der lokalen Prüfung angezeigt. Je nach System dauert der Scan typischerweise zehn bis zwanzig Sekunden.
+Das Dashboard fasst Score, erkannte Hardware, Speicher, Uptime, laufende Prozesse, ausstehende Neustarts und Autostartprogramme zusammen und priorisiert Probleme mit konkreten manuellen Handlungsvorschlägen. Die CPU-Auslastung wird als Momentaufnahme angezeigt und nicht in den Score eingerechnet. Der Fortschritt wird während der lokalen Prüfung angezeigt. Je nach System dauert der Scan typischerweise zehn bis zwanzig Sekunden.
 
-Der System-Score ist eine Heuristik aus freiem RAM, freiem Speicher auf dem Systemlaufwerk und der Autostart-Anzahl. Er ist weder ein FPS-Wert noch ein Benchmark. Nur Einstellungen mit einem zuverlässig lesbaren Prüfwert werden als erkannt oder Vorschlag markiert; andere Tweaks erscheinen als nicht geprüft/unbekannt. Die Oberfläche wendet keine Tweaks an. Die angezeigten Tweak-Seiten bleiben insoweit ein Prototyp.
+Der System-Score ist eine Heuristik aus freiem RAM, freiem Speicher auf dem Systemlaufwerk und der Autostart-Anzahl. Bei Speicherplatzproblemen werden sowohl der freie Anteil als auch die tatsächlich freien GiB berücksichtigt. Er ist weder ein FPS-Wert noch ein Benchmark. Nur Einstellungen mit einem zuverlässig lesbaren Prüfwert werden als erkannt oder Vorschlag markiert; andere Tweaks erscheinen als nicht geprüft/unbekannt. Die Oberfläche wendet keine Tweaks an. Die angezeigten Tweak-Seiten bleiben insoweit ein Prototyp.
 
 ## Lokale Spielbibliothek
 
 Die Spielebibliothek erkennt Steam über die `libraryfolders.vdf`- und `appmanifest_*.acf`-Dateien sowie Epic Games über lokale `.item`-Manifeste. Riot/Valorant, Roblox, EA, Ubisoft, Battle.net und Xbox werden soweit möglich über bekannte Startmenü-Verknüpfungen erkannt. Die Suche ist auf diese Manifeste, Launcher-Orte und Startmenü-Verknüpfungen begrenzt; Laufwerke werden nicht rekursiv durchsucht und `WindowsApps` wird nie gescannt. Die automatische Erkennung ist unvollständig.
 
-Nicht erkannte Spiele lassen sich über **Spiel hinzufügen** aus einer EXE oder `.lnk`-Verknüpfung aufnehmen. Bibliothek, lokale Pfade, Artworks und Einstellungen liegen ausschließlich in `app.getPath("userData")` (`game-library.json`). Sie werden nicht an Supabase oder andere Server übertragen. Lokale Launcher-Artworks bzw. Programmicons werden genutzt; andernfalls erscheint das Ghost-Core-Fallback-Icon.
+Nicht erkannte Spiele lassen sich über **Spiel hinzufügen** aus einer EXE oder `.lnk`-Verknüpfung aufnehmen. Bibliothek, lokale Pfade, Artworks und Einstellungen liegen ausschließlich in `app.getPath("userData")` (`game-library.json`). Sie werden nicht an Supabase oder andere Server übertragen. Lokale Launcher-Artworks bzw. Programmicons werden nur für die sichtbare Seite der Bibliothek geladen und in der übertragenen Bildgröße begrenzt; andernfalls erscheint das Ghost-Core-Fallback-Icon.
+
+Die Dashboard-Liste „Zuletzt gespielt“ wird aus dieser lokalen Historie geladen und speichert dafür einen geprüften Startverweis. Dadurch muss Ghost Core beim App-Start nicht erneut alle Launcher-Verknüpfungen durchsuchen.
+
+Für Valorant, Roblox, Rocket League und erkannte Steam-Spiele kann Ghost Core zusätzlich Logos von den offiziellen Riot-/Roblox-Bildquellen bzw. dem Steam-CDN laden. Die URLs stammen aus festen Quellen; bei Steam wird nur die öffentliche App-ID des angezeigten Spiels in der Bildanfrage sichtbar. Spielpfade, Kontodaten und eine Bibliotheksliste werden nicht übertragen. Bilder werden auf 3 MB begrenzt, unter `app.getPath("userData")/artwork-cache` zwischengespeichert und bei Netzwerkfehlern durch lokale Grafiken oder das Ghost-Core-Icon ersetzt. Nicht unterstützte Spiele verwenden weiterhin lokale Artworks/EXE-Icons; es gibt keine Garantie für Online-Logos jedes Spiels.
+
+Spiele lassen sich lokal umbenennen, mit einem manuell gewählten Bild versehen und bei manuellen Einträgen mit einer neuen EXE oder Verknüpfung verknüpfen. Einträge können aus der Ghost-Core-Bibliothek entfernt werden; installierte Dateien bleiben unberührt. Automatisch erkannte Spiele werden beim Entfernen ausgeblendet und können über „ausgeblendete Spiele wiederherstellen“ zurückgeholt werden.
 
 Pro Spiel sind optional Prozesspriorität (Normal/Über Normal), die Vollbildoptimierung nur für die gewählte Spiele-EXE und vom Nutzer ausgewählte Hintergrundprogramme konfigurierbar. Optionen sind standardmäßig aus; vor der ersten Aktivierung fragt Ghost Core nach Bestätigung. Hintergrundprogramme werden vor jedem Start nur nach ausdrücklicher Zustimmung um normales Schließen gebeten; Prozesse werden niemals erzwungen beendet. Geschlossene Programme werden nur bei aktiviertem Wiederherstellen, gespeichertem EXE-Pfad und direkt gestarteten Spielen nach Spielende neu gestartet. Bei Launcher-Spielen setzt Ghost Core keine Priorität auf den Launcher und kann das Spielende nicht in jedem Fall erkennen.
 
@@ -121,12 +127,63 @@ Die Migrationen legen Folgendes an:
 | `linked_accounts` | Discord-Verknüpfung eines Profils über Anbietername und Discord-Benutzer-ID. |
 | `user_settings` | Private App-Einstellungen als JSON pro Nutzer. |
 | `access_grants` | Ausschließlich administrativ verwaltete Discord-IDs, die Ghost Core verwenden dürfen. |
+| `ghostcore_friendships`, `ghostcore_conversations`, `ghostcore_messages` | Freundschaftsanfragen, bestätigte Beziehungen und private Chats. |
+| `ghostcore_reactions`, `ghostcore_read_state` | Reaktionen und optional sichtbare Lesebestätigungen. |
+| `ghostcore_blocks`, `ghostcore_reports` | Blockierungen und Nutzerberichte. |
+| `ghostcore_presence` | Zeitlich begrenzter Online-Status und optional freigegebener Spielname. |
 
 RLS beschränkt den Datenzugriff auf freigeschaltete Nutzer und deren eigene Datensätze. Ein Profil wird nicht mehr automatisch beim Anlegen eines Supabase-Auth-Kontos erzeugt, sondern erst nach erfolgreicher Freigabe durch Ghost Core. Discord-IDs werden als Text gespeichert.
 
 Bereits vorhandene Auth-Konten und Profile werden durch diese Migration nicht gelöscht. Für nicht freigeschaltete Nutzer bleiben App-Daten durch RLS unzugänglich.
 
+### Freunde, Nachrichten und Präsenz
+
+Die Migration `202612260003_social_features.sql` ergänzt die sozialen Tabellen, RLS-Regeln und RPCs. `202612270001_social_profile_rpc_refresh.sql` stellt zusätzlich `public.social_get_profile()` ohne Parameter und den `authenticated`-Grant sicher und fordert einen PostgREST-Schema-Refresh an. Führe alle Migrationen mit `npx supabase db push` gegen dasselbe Projekt aus, das in der App konfiguriert ist. Die Social-Migration fügt die benötigten Tabellen – sofern die Publication bereits vorhanden ist – zur Supabase-Realtime-Publication hinzu. Prüfe im Supabase Dashboard, dass Realtime für die Tabellen aktiv ist; die App aktualisiert Ansichten zusätzlich regelmäßig, falls Echtzeit nicht erreichbar ist.
+
+Falls Freunde weiterhin melden, dass `social_get_profile()` im Schema-Cache fehlt, kontrolliere zuerst, dass `202612260003_social_features.sql` wirklich auf dasselbe Supabase-Projekt angewendet wurde. Wenn die Migration bereits ausgeführt ist, führe im Supabase SQL Editor `NOTIFY pgrst, 'reload schema';` aus und starte Ghost Core neu. Die App zeigt bei diesem Fehler auch einen Hinweis auf Migration und Cache-Refresh an.
+
+Nach der Migration:
+
+1. Melde dich mit einem freigeschalteten Discord-Konto an.
+2. Öffne **Einstellungen**, lege einen eindeutigen Ghost-Core-Benutzernamen an und speichere ihn.
+3. Suche im Bereich **Nachrichten → Freunde & Anfragen** nach diesem Benutzernamen. Chats sind erst nach angenommener Freundschaft möglich.
+4. Blockieren beendet die Freundschaft und sperrt Chats sowie Präsenzzugriff. Meldungen werden in `ghostcore_reports` gespeichert und müssen durch die Projektadministration geprüft werden.
+5. Unter **Einstellungen → Privatsphäre** lassen sich Online-Status, Spielaktivität und Lesebestätigungen getrennt steuern. Spielaktivität ist standardmäßig aus. Die App sendet höchstens einen erkannten Spielnamen, niemals lokale Pfade oder Prozessnamen.
+
+Freundschaften und Chat-Inhalte sind Supabase-Daten und werden serverseitig durch Authentifizierung, Freischaltung und RLS begrenzt. Die Client-App enthält keinen Service-Role-Key. Für Präsenz sendet Ghost Core einen Heartbeat alle 30 Sekunden; Datensätze älter als 90 Sekunden gelten als offline. Hardwaremessungen und lokale Spielebibliothek verbleiben dagegen auf dem Gerät.
+
 Der Publishable Key ist für die Desktop-App vorgesehen. **Keinen `service_role`-Key** eintragen; dieser umgeht RLS. Das Discord Client Secret bleibt ausschließlich in den Provider-Einstellungen von Supabase.
+
+## Game Mode
+
+Der Bereich **Game Mode** (`game-mode-service.js`) aktiviert ausschließlich geprüfte, reversible Windows-Änderungen und sichert vor jeder Änderung den ursprünglichen Zustand in `app.getPath("userData")/game-mode.json`. Beim Ausschalten, bei Beendigung eines automatisch erkannten Spiels, beim Schließen der App (`before-quit`) sowie bei Teilfehlern während der Aktivierung werden bereits geänderte Werte automatisch zurückgesetzt.
+
+### Nutzung und Profile
+
+- **Automatische Aktivierung:** Wähle Spiele aus der lokalen Spielebibliothek aus. Sobald eines dieser Spiele über seinen gespeicherten EXE-Pfad erkannt wird, aktiviert Ghost Core Game Mode automatisch mit dem zugewiesenen oder globalen Profil. Die Automatik ist jederzeit abschaltbar.
+- **Konflikterkennung:** Werden mehrere ausgewählte Spiele gleichzeitig erkannt, zeigt Ghost Core eine Warnung an und bleibt beim zuerst erkannten Spiel.
+- **Profile:**
+  - **Mittel:** Aktiviert nur risikoarme Standardoptionen (`Windows-Spielmodus`, `Prozesspriorität „Über Normal“`).
+  - **Maximale Leistung:** Aktiviert alle sechs implementierten, reversiblen Optionen mit klaren Hinweisen zu Nebenwirkungen.
+  - **Benutzerdefiniert:** Jede implementierte Option lässt sich einzeln umschalten; manuelle Änderungen wechseln automatisch in dieses Profil.
+- **Live-Messwerte:** CPU (`os.cpus()`-Delta) und RAM (`os.totalmem()`/`os.freemem()`) werden direkt aus dem System gelesen. GPU-Auslastung (3D-Engine-Zähler) und Netzwerk-Durchsatz werden nur angezeigt, wenn Windows echte Werte liefert; andernfalls erscheint „Nicht verfügbar“.
+
+### Unterstützte Optionen & Berechtigungen
+
+| Option | Umsetzung | Berechtigung | Hinweis |
+| --- | --- | --- | --- |
+| Windows-Spielmodus | `HKCU\Software\Microsoft\GameBar` (`AllowAutoGameMode`, `AutoGameModeEnabled`) | Standardbenutzer | Vollständig reversibel über Snapshot. |
+| Prozesspriorität „Über Normal“ | Nur der erkannte Spielprozess (`AboveNormal`, nie Echtzeit) | Standardbenutzer (Admin nur bei erhöhtem Spielprozess) | Geschützte System-, Treiber-, Launcher- und Anti-Cheat-Prozesse sind ausgeschlossen. |
+| Game DVR / Hintergrundaufnahmen | `HKCU\System\GameConfigStore\GameDVR_Enabled`, `HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR\AppCaptureEnabled` | Standardbenutzer | Pausiert Xbox Game Bar Hintergrundaufnahmen. |
+| Energieplan „Höchstleistung“ | `powercfg /setactive` (nur falls Plan vorhanden) | Standardbenutzer (bei Einschränkung Admin nötig) | Höherer Stromverbrauch / mehr Wärme. |
+| Vollbildoptimierungen deaktivieren | `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` für Spiel-EXE | Standardbenutzer | Wirkt vollständig ab nächstem Spielstart. |
+| Fensteranimationen reduzieren | `HKCU\Control Panel\Desktop\WindowMetrics\MinAnimate` | Standardbenutzer | Reversibel über Snapshot. |
+
+Bei Berechtigungsfehlern bietet Ghost Core optional einen regulären Neustart mit Windows-UAC (**„Als Admin neu starten“**) an; die UAC wird niemals umgangen.
+
+### Noch nicht implementiert („Coming Soon“)
+
+Folgende Funktionen sind in der Oberfläche deaktiviert und ausdrücklich als **Coming Soon** gekennzeichnet: Automatische CPU-Core-Zuweisung (Affinity), System-Timer-Auflösung (0,5 ms), automatische Hintergrund-Bereinigung, Windows-Dienste pausieren, Netzwerk-Priorisierung / DSCP & QoS, Windows-Update pausieren und GPU-Zuweisung pro Spiel. Hintergrundprozesse werden niemals pauschal beendet.
 
 ## Projektdateien
 
@@ -135,9 +192,12 @@ Der Publishable Key ist für die Desktop-App vorgesehen. **Keinen `service_role`
 | `app/index.html` | Oberfläche |
 | `main.js` | Electron-Hauptprozess, Discord-Anmeldung und Freigabeprüfung |
 | `game-library.js` | Lokale Launcher-Erkennung, sichere Spielstarts und spielbezogene lokale Einstellungen |
+| `game-mode-service.js` | Game-Mode-Profile, automatische Spielerkennung, Snapshots, Rollback und Live-Messwerte |
+| `social-service.js` | Authentifizierte Social-RPCs, Realtime-Ereignisse und lokaler Präsenz-Heartbeat |
 | `preload.js` | Sichere IPC-Brücke zwischen UI und Electron, einschließlich Systemscan |
 | `supabase-config.json` | Supabase-Projekt-URL und Publishable Key |
 | `electron-builder.config.cjs` | Installer- und GitHub-Release-Konfiguration |
 | `.github/workflows/release.yml` | Windows-Installer-Build bei Release-Tag |
 | `supabase/migrations/202612260001_initial_schema.sql` | Basistabellen und ursprüngliche RLS-Regeln |
 | `supabase/migrations/202612260002_access_grants.sql` | Freigabetabelle, Hook, Zugriffsfunktion und geschützte RLS-Regeln |
+| `supabase/migrations/202612260003_social_features.sql` | Freundschaften, private Chats, Reaktionen, Blockieren, Meldungen und Präsenz mit RLS |

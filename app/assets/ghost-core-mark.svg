@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="gc-hood" x1="20" y1="16" x2="108" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ddd6fe"/>
+      <stop offset="45%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#6d28d9"/>
+    </linearGradient>
+    <linearGradient id="gc-hood-inner" x1="64" y1="22" x2="64" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#c4b5fd" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#4c1d95" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="gc-core" x1="44" y1="30" x2="84" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#ddd6fe"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer tapered ghost hood silhouette -->
+  <path d="M64 14C42 14 29 31 28 53C27 65 21 76 15 84C28 87 38 92 48 101C55 107 60 113 64 118C68 113 73 107 80 101C90 92 100 87 113 84C107 76 101 65 100 53C99 31 86 14 64 14Z" fill="url(#gc-hood)"/>
+  <!-- Inner hood cavity -->
+  <path d="M64 24C48 24 38 37 38 54C38 71 49 85 64 103C79 85 90 71 90 54C90 37 80 24 64 24Z" fill="#0d0a17"/>
+  <path d="M64 24C48 24 38 37 38 54C38 71 49 85 64 103C79 85 90 71 90 54C90 37 80 24 64 24Z" fill="url(#gc-hood-inner)"/>
+  <!-- Concentric energy ring -->
+  <circle cx="64" cy="52" r="15.5" stroke="#c4b5fd" stroke-width="2.5" stroke-opacity="0.9"/>
+  <!-- 4-point diamond energy core -->
+  <path d="M64 31L68.4 47.6L85 52L68.4 56.4L64 73L59.6 56.4L43 52L59.6 47.6L64 31Z" fill="url(#gc-core)"/>
+</svg>
