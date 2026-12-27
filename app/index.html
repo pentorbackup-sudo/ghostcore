@@ -397,11 +397,11 @@
   .scan-progress-bar{height:6px;border-radius:999px;background:#211b31;overflow:hidden}
   .scan-progress-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--primary),var(--accent));transition:width .35s ease}
   .dashboard-kpis{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-  .dashboard-kpi{padding:16px;min-width:0;position:relative;overflow:hidden}
-  .dashboard-kpi::after{content:"";position:absolute;right:-24px;top:-28px;width:82px;height:82px;border-radius:50%;background:rgba(139,92,246,.07)}
-  .dashboard-kpi-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:11px}
-  .dashboard-kpi-top i{width:30px;height:30px;border-radius:10px;display:grid;place-items:center;background:var(--primary-soft);color:var(--accent)}
-  .dashboard-kpi-top svg{width:15px;height:15px}
+  .dashboard-kpi{padding:16px;min-width:0;overflow:hidden}
+  .dashboard-kpi-top{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--muted);font-size:10.5px;line-height:1.35}
+  .dashboard-kpi-top>span:first-child{flex:1;min-width:0}
+  .dashboard-kpi-icon{width:32px;height:32px;flex:0 0 32px;border:1px solid rgba(196,181,253,.2);border-radius:10px;display:grid;place-items:center;background:var(--primary-soft);color:var(--accent)}
+  .dashboard-kpi-icon svg{display:block;width:15px;height:15px}
   .dashboard-kpi strong{display:block;margin-top:10px;font-size:21px;font-weight:650;letter-spacing:-.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dashboard-kpi small{display:block;color:var(--muted);font-size:10.5px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .sysinfo{grid-column:1/-1;padding:20px}
@@ -1439,12 +1439,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.3.1 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.3.2 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.3.1</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.3.2</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -3735,10 +3735,10 @@ function dashboard(){
       </section>
 
       <div class="dashboard-kpis">
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>FREIER ARBEITSSPEICHER</span><i><i data-lucide="memory-stick"></i></i></div><strong>${memoryValue}</strong><small>${scanned?`${formatBytes(scanned.memory.freeBytes)} von ${formatBytes(scanned.memory.totalBytes)} frei`:"Wird beim Scan gemessen"}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>PLATZ AUF ${escapeHtml(scanned?.systemDrive?.name||"SYSTEMLAUFWERK")}</span><i><i data-lucide="hard-drive"></i></i></div><strong>${diskValue}</strong><small>${diskFreePercent===null?"Noch keine Laufwerksdaten":`${diskFreePercent.toFixed(1)} % des Laufwerks frei`}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>AUTOSTART</span><i><i data-lucide="rocket"></i></i></div><strong>${startupValue}</strong><small>${scanned?"Einträge laut Windows-Inventar":"Wird beim Scan ermittelt"}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>WINDOWS-STATUS</span><i><i data-lucide="${scanned?.pendingReboot?"rotate-cw":"shield-check"}"></i></i></div><strong class="${scanned?.pendingReboot?"text-warning":""}">${rebootValue}</strong><small>${scanned?.uptimeHours!==null&&scanned?.uptimeHours!==undefined?`Läuft seit ${scanned.uptimeHours} Stunden`:"Neustartstatus wird geprüft"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>FREIER ARBEITSSPEICHER</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="memory-stick"></i></span></div><strong>${memoryValue}</strong><small>${scanned?`${formatBytes(scanned.memory.freeBytes)} von ${formatBytes(scanned.memory.totalBytes)} frei`:"Wird beim Scan gemessen"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>PLATZ AUF ${escapeHtml(scanned?.systemDrive?.name||"SYSTEMLAUFWERK")}</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="hard-drive"></i></span></div><strong>${diskValue}</strong><small>${diskFreePercent===null?"Noch keine Laufwerksdaten":`${diskFreePercent.toFixed(1)} % des Laufwerks frei`}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>AUTOSTART</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="rocket"></i></span></div><strong>${startupValue}</strong><small>${scanned?"Einträge laut Windows-Inventar":"Wird beim Scan ermittelt"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>WINDOWS-STATUS</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="${scanned?.pendingReboot?"rotate-cw":"shield-check"}"></i></span></div><strong class="${scanned?.pendingReboot?"text-warning":""}">${rebootValue}</strong><small>${scanned?.uptimeHours!==null&&scanned?.uptimeHours!==undefined?`Läuft seit ${scanned.uptimeHours} Stunden`:"Neustartstatus wird geprüft"}</small></article>
       </div>
 
       <div class="dashboard-health-grid">

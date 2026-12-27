@@ -15,6 +15,7 @@ const http = require("http");
 const os = require("os");
 const path = require("path");
 const { createSocialService } = require("./social-service");
+const { createUpdateInstaller } = require("./app/update-lifecycle");
 
 const OAUTH_PORT = 43821;
 const REDIRECT_URI = `http://127.0.0.1:${OAUTH_PORT}/oauth/callback`;
@@ -34,8 +35,9 @@ let networkService;
 let driverService;
 let windowsManagementService;
 let socialService;
-let gameModeShutdownCompleted = false;
-let networkShutdownCompleted = false;
+let shutdownPromise;
+let shutdownComplete = false;
+let updateInstallInProgress = false;
 let updateCheckInProgress = false;
 let allowUpdateWindowClose = false;
 let updaterState = {
@@ -1137,6 +1139,7 @@ function createWindow() {
     return { action: "deny" };
   });
   win.on("closed", () => { if (mainWindow === win) mainWindow = null; });
+  return win;
 }
 
 function formatReleaseNotes(releaseNotes) {
@@ -1200,6 +1203,44 @@ function showUpdaterError(error) {
   console.error("Ghost Core updater:", updaterState.error);
 }
 
+function prepareForQuit() {
+  if (!shutdownPromise) {
+    shutdownPromise = (async () => {
+      for (const [label, stop] of [
+        ["sozialer Dienst", () => socialService?.stop()],
+        ["Game Mode", () => gameModeService?.shutdown()],
+        ["Netzwerkdienst", () => networkService?.shutdown()],
+      ]) {
+        try {
+          await stop();
+        } catch (error) {
+          console.error(`Ghost Core: ${label} konnte nicht sauber beendet werden:`, error.message);
+        }
+      }
+      shutdownComplete = true;
+    })();
+  }
+  return shutdownPromise;
+}
+
+const updateInstaller = createUpdateInstaller({
+  publishInstalling: () => {
+    updateInstallInProgress = true;
+    updaterState.status = "installing";
+    updaterState.progress = 100;
+    sendUpdaterState();
+  },
+  pause: () => new Promise(resolve => setTimeout(resolve, 400)),
+  prepareForQuit,
+  setCloseAllowed: allowed => { allowUpdateWindowClose = allowed; },
+  install: () => autoUpdater.quitAndInstall(true, true),
+  onError: error => {
+    updateInstallInProgress = false;
+    if (!updateWindow || updateWindow.isDestroyed()) createUpdateWindow();
+    showUpdaterError(error);
+  },
+});
+
 async function checkForGhostCoreUpdate() {
   if (updateCheckInProgress) return;
   updateCheckInProgress = true;
@@ -1244,11 +1285,11 @@ function configureAutoUpdates() {
     autoUpdater.downloadUpdate().catch(error => showUpdaterError(error));
   });
   autoUpdater.on("update-not-available", () => {
-    allowUpdateWindowClose = true;
-    if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close();
-    updateWindow = null;
-    allowUpdateWindowClose = false;
-    createWindow();
+    const win = createWindow();
+    win.once("ready-to-show", () => {
+      allowUpdateWindowClose = true;
+      if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close();
+    });
   });
   autoUpdater.on("download-progress", progress => {
     updaterState.status = "downloading";
@@ -1263,8 +1304,12 @@ function configureAutoUpdates() {
       updaterState.releaseNotes = formatReleaseNotes(info.releaseNotes);
     }
     sendUpdaterState();
+    void updateInstaller.start();
   });
-  autoUpdater.on("error", error => showUpdaterError(error));
+  autoUpdater.on("error", error => {
+    if (updateInstallInProgress) updateInstaller.fail(error);
+    else showUpdaterError(error);
+  });
 
   checkForGhostCoreUpdate();
 }
@@ -1617,9 +1662,13 @@ ipcMain.on("updater:retry", () => {
 });
 ipcMain.on("updater:install", () => {
   if (updaterState.status !== "downloaded") return;
-  autoUpdater.quitAndInstall(false, true);
+  void updateInstaller.start();
 });
-ipcMain.on("updater:quit", () => app.quit());
+ipcMain.on("updater:quit", () => {
+  if (updateInstallInProgress) return;
+  allowUpdateWindowClose = true;
+  app.quit();
+});
 ipcMain.handle("discord:disconnect", async event => {
   cancelAuthorization(event.sender.id);
   const { error } = await getSupabase().auth.signOut();
@@ -1662,24 +1711,11 @@ app.whenReady().then(() => {
   configureAutoUpdates();
 });
 app.on("before-quit", event => {
-  socialService?.stop().catch(error =>
-    console.error("Ghost Core: sozialer Dienst konnte nicht sauber beendet werden:", error.message));
-  if (gameModeService && !gameModeShutdownCompleted) {
-    event.preventDefault();
-    gameModeShutdownCompleted = true;
-    gameModeService.shutdown()
-      .catch(error => console.error("Ghost Core: Game-Mode-Rollback beim Beenden fehlgeschlagen:", error.message))
-      .finally(() => app.quit());
-    return;
-  }
-  if (networkService && !networkShutdownCompleted) {
-    event.preventDefault();
-    networkShutdownCompleted = true;
-    networkService.shutdown()
-      .catch(error => console.error("Ghost Core: Netzwerk-Rollback beim Beenden fehlgeschlagen:", error.message))
-      .finally(() => app.quit());
-  }
+  allowUpdateWindowClose = true;
+  if (shutdownComplete) return;
+  event.preventDefault();
+  void prepareForQuit().finally(() => app.quit());
 });
 app.on("window-all-closed", () => {
-  app.quit();
+  if (!updateInstallInProgress) app.quit();
 });

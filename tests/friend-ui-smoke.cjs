@@ -55,6 +55,21 @@ app.whenReady().then(async () => {
         listBlocks: async () => [],
         getCurrentGame: async () => null
       };
+      go("dashboard");
+      await wait(50);
+      const cards = Array.from(document.querySelectorAll(".dashboard-kpi"));
+      check(cards.length === 4, "Dashboard-Kennzahlen fehlen");
+      for (const card of cards) {
+        const icon = card.querySelector(".dashboard-kpi-icon");
+        const label = card.querySelector(".dashboard-kpi-top > span");
+        check(icon && label, "Kennzahl-Icon oder Label fehlt");
+        const cardRect = card.getBoundingClientRect();
+        const iconRect = icon.getBoundingClientRect();
+        const labelRect = label.getBoundingClientRect();
+        check(iconRect.left >= cardRect.left + 12 && iconRect.right <= cardRect.right - 12,
+          "Kennzahl-Icon hat nicht überall ausreichenden Kartenabstand");
+        check(labelRect.right + 8 <= iconRect.left, "Kennzahl-Label überlappt das Icon");
+      }
       go("messages");
       await wait(100);
       const input = document.querySelector("#social-user-search");

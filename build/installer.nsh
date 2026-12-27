@@ -25,6 +25,7 @@
 !endif
 
 !macro customInstall
+  ${ifNot} ${isUpdated}
   ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "GhostCoreDesktopShortcut"
   ${If} $0 == "1"
   ${AndIf} $oldDesktopLink != $newDesktopLink
@@ -39,11 +40,14 @@
     Delete "$newDesktopLink"
     DeleteRegValue SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "GhostCoreDesktopShortcut"
   ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro customUnInstall
+  ${ifNot} ${isUpdated}
   ReadRegStr $0 SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" "GhostCoreDesktopShortcut"
   ${If} $0 == "1"
     Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  ${EndIf}
   ${EndIf}
 !macroend

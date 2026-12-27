@@ -1,0 +1,6 @@
+Ghost Core 4.3.2
+
+- Installierte Versionen installieren heruntergeladene Updates automatisch und starten anschließend neu.
+- Das Update-Fenster zeigt den Übergang zur Installation an und wird beim Neustart geschlossen.
+- Die laufenden Dienste werden vor der Update-Installation beendet.
+- Dashboard-Kennzahlen zeigen Icons jetzt mit einheitlichem Abstand ohne abgeschnittene Dekoration.

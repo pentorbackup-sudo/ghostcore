@@ -62,6 +62,10 @@
     const quit = document.getElementById("quit");
 
     function render(state) {
+      action.onclick = null;
+      quit.disabled = state.status === "installing";
+      progressWrap.querySelector(".progress-label span").textContent =
+        state.status === "installing" ? "Installation wird vorbereitet" : "Update wird heruntergeladen";
       if (state.version) {
         version.hidden = false;
         version.textContent = "Version " + state.version;
@@ -89,9 +93,15 @@
         progressWrap.classList.add("visible");
         progressBar.style.width = "100%";
         percent.textContent = "100 %";
-        action.disabled = false;
-        action.textContent = "Jetzt neu starten und installieren";
-        action.onclick = () => window.ghostUpdater.install();
+        action.disabled = true;
+        action.textContent = "Installation wird vorbereitet…";
+      } else if (state.status === "installing") {
+        subtitle.textContent = "Das Update wird installiert. Ghost Core startet danach automatisch.";
+        progressWrap.classList.add("visible");
+        progressBar.style.width = "100%";
+        percent.textContent = "100 %";
+        action.disabled = true;
+        action.textContent = "Wird neu gestartet…";
       } else if (state.status === "error") {
         subtitle.textContent = "Die erforderliche Aktualisierung konnte nicht abgeschlossen werden.";
         action.disabled = false;
