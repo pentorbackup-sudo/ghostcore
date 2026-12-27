@@ -1,0 +1,6 @@
+Ghost Core 4.2.9
+
+- Führt bei jedem Programmstart einen vollständigen Windows-Systemscan aus und erkennt unterstützte Tweaks anhand aktueller Registry-Werte.
+- Zeigt das gespeicherte Ergebnis während des neuen Scans weiter an und startet den Scan auch dann, wenn gespeicherte Daten nicht geladen werden können.
+- Entfernt die Ghost-Core-Branding-Zeile aus der linken Navigation.
+- Enthält Verbesserungen für Tweaks, Game Mode, Netzwerkprüfung, Treiberprüfung, Wartung und soziale Funktionen.

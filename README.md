@@ -12,7 +12,7 @@ Der Windows-Installer verwendet das Ghost-Core-Icon für App und Setup. Im gefü
 
 ## Lokaler Systemscan
 
-Nach der Anmeldung lädt Ghost Core zuerst das zuletzt gespeicherte Scan-Ergebnis. Nur wenn noch keines vorhanden ist, startet automatisch ein erster Scan. Weitere Prüfungen lassen sich im Dashboard, auf der Systemseite oder der Tweak-Statusseite auslösen. Der Scan liest unter anderem Windows-/Hardwareinformationen, freien Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
+Bei jedem Programmstart lädt Ghost Core zunächst das zuletzt gespeicherte Scan-Ergebnis und führt danach automatisch einen vollständigen neuen Scan aus. So werden aktuelle Windows-/Hardwareinformationen, freier Arbeitsspeicher und Systemspeicher, Autostart-Anzahl sowie ausgewählte Registry-Werte und Windows-Dienste geprüft und unterstützte Tweaks als angewendet oder noch nicht angewendet erkannt. Der Scan läuft auch dann, wenn kein gespeichertes Ergebnis vorhanden ist oder dieses nicht geladen werden kann. Weitere Prüfungen lassen sich im Dashboard, auf der Systemseite oder der Tweak-Statusseite auslösen. Es werden keine Dateien durchsucht, Einstellungen verändert oder Scan-Ergebnisse an Supabase bzw. einen anderen Server gesendet.
 
 Das Dashboard fasst Score, erkannte Hardware, Speicher, Uptime, laufende Prozesse, ausstehende Neustarts und Autostartprogramme zusammen und priorisiert Probleme mit konkreten manuellen Handlungsvorschlägen. Die CPU-Auslastung wird als Momentaufnahme angezeigt und nicht in den Score eingerechnet. Der Fortschritt wird während der lokalen Prüfung angezeigt. Je nach System dauert der Scan typischerweise zehn bis zwanzig Sekunden.
 
@@ -75,31 +75,32 @@ Die Vollbildoption verwendet nur den benutzerspezifischen AppCompat-Eintrag für
 
 Git ist die Versionsverwaltung; GitHub Releases verteilt die Installer. Ghost Core prüft bei installierten NSIS-Versionen beim Start auf Updates. Die portable EXE bleibt ein manueller Download und wird nicht automatisch aktualisiert. Der NSIS-Installer hat einen Dateinamen ohne Leerzeichen, damit der Pfad in `latest.yml` mit dem hochgeladenen GitHub-Asset übereinstimmt. Die Windows-Update-Unterstützung von electron-builder ist für NSIS vorgesehen: https://www.electron.build/v26/docs/features/auto-update/
 
-Die Release-Dateien sind vorbereitet:
+Der Quellcode liegt im privaten Repository `ghostcore`; Nutzer laden nur Installer und Update-Metadaten aus dem öffentlichen Repository `ghostcore-releases`. Ein öffentliches Repository stellt immer auch den Quellcode als ZIP/TAR bereit; daher darf das Quell-Repository nicht öffentlich bleiben.
 
 - `.gitignore` schließt `node_modules/` und `dist/` aus.
-- `.github/workflows/release.yml` baut und veröffentlicht einen Windows-Installer, wenn ein Versions-Tag `v*.*.*` gepusht wird.
-- `electron-builder.config.cjs` liest Owner und Repository aus `GITHUB_REPOSITORY` in GitHub Actions.
-- `npm run release` ist für den GitHub-Actions-Release-Job vorgesehen.
+- `.github/workflows/release.yml` baut bei einem Versions-Tag `v*.*.*` den NSIS-Installer und veröffentlicht nur Installer, Block Map und `latest.yml` im Release-Repository.
+- `electron-builder.config.cjs` verwendet `GHOST_CORE_RELEASE_REPOSITORY` als öffentliches Update-Ziel.
+- Das Quell-Repository benötigt das GitHub-Actions-Secret `GHOST_CORE_RELEASE_TOKEN` mit Schreibzugriff auf das Release-Repository. Der Token darf nicht in Projektdateien oder Commits stehen.
 
-Einmalige Einrichtung:
+Einmalige Einrichtung durch den Repository-Administrator:
 
-1. Erstelle auf GitHub ein Repository und verbinde es lokal als `origin`.
-2. Lege die Änderungen in Git ab, pushe `main` und pushe den Release-Tag. Für die nächste Version ist es `v4.2.4`:
+1. Stelle das bestehende Quellcode-Repository auf **Private**. Bereits erstellte lokale Kopien lassen sich dadurch nicht zurückrufen.
+2. Erstelle `ghostcore-releases` als **Public**. Das öffentliche Repository enthält nur GitHub-Releases, keine App-Quellen.
+3. Erstelle einen Fine-grained Personal Access Token mit `Contents: Read and write` nur für `ghostcore-releases` und speichere ihn im privaten Quell-Repository unter **Settings → Secrets and variables → Actions** als `GHOST_CORE_RELEASE_TOKEN`.
+4. Lege Quellcodeänderungen in Git ab, pushe `main` und danach den Release-Tag. Für diese Version ist es `v4.2.9`; künftig muss der Tag exakt der Version in `package.json` entsprechen:
 
    ```powershell
-   git add .
-   git commit -m "Prepare Ghost Core 4.2.4 release"
-   git push -u origin main
-   git tag v4.2.4
-   git push origin v4.2.4
+   git add <quellcode-dateien>
+   git commit -m "Prepare Ghost Core 4.2.9 release"
+   git push origin main
+   git tag v4.2.9
+   git push origin v4.2.9
    ```
 
-3. GitHub Actions baut den NSIS-Installer und hängt Installer und Update-Metadaten an ein GitHub Release. Das Repository muss für automatische Downloads der Nutzer öffentlich sein. Wenn der Quellcode privat bleiben soll, nutze ein separates öffentliches Release-Repository oder einen öffentlichen Update-Server.
-4. Vor dem Release die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt` pflegen. Der Workflow veröffentlicht diesen Klartext als GitHub-Release-Text; fehlt die Datei, wird in der App ausdrücklich „Keine Release Notes vorhanden“ angezeigt.
-5. Der Workflow überprüft, dass der Tag `vX.Y.Z` exakt der Version in `package.json` entspricht. Er veröffentlicht ausschließlich NSIS-Installer und die dazugehörigen Update-Dateien (`latest.yml`, Block Map). Die portable EXE wird in diesem Workflow nicht veröffentlicht und bleibt ein manueller Download.
-6. Installierte NSIS-Versionen prüfen beim Start auf GitHub-Updates. Ein verfügbares Update wird automatisch heruntergeladen, und die alte App bleibt gesperrt, bis „Jetzt neu starten und installieren“ bestätigt wurde.
-7. Nutzer müssen zuerst eine Version ab 4.2.1 mit dem Auto-Updater installieren. Ghost-Core-Versionen vor 4.2.1 enthalten keinen Updater und können sich nicht selbst aktualisieren.
+5. Vor dem Release die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt` pflegen. Der Workflow veröffentlicht diesen Klartext als Release-Text.
+6. Der Workflow prüft, dass der Tag `vX.Y.Z` exakt der Version in `package.json` entspricht. Die portable EXE wird nicht veröffentlicht und bleibt ein manueller Download.
+7. Installierte NSIS-Versionen prüfen beim Start auf Updates im öffentlichen Release-Repository. Ein verfügbares Update wird automatisch heruntergeladen; die Installation wartet auf „Jetzt neu starten und installieren“.
+8. Nutzer müssen zuerst eine Version ab 4.2.1 mit dem Auto-Updater installieren. Ghost-Core-Versionen vor 4.2.1 enthalten keinen Updater und können sich nicht selbst aktualisieren.
 
 Für Git-Commits muss lokal einmal Name und E-Mail gesetzt werden, falls Git danach fragt:
 
