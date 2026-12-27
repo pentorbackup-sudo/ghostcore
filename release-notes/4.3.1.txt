@@ -1,0 +1,6 @@
+Ghost Core 4.3.1
+
+- Freunde und Anfragen haben eine breitere, übersichtliche Ansicht mit eigener Discord-Namenssuche.
+- Die Navigation zeigt Kategorien und Einträge kompakter an.
+- Unveränderte Ansichten und Icons bleiben bei Aktualisierungen erhalten. Dadurch flackert die Oberfläche beim Klicken seltener.
+- Die Icons werden lokal geladen.

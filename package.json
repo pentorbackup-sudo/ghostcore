@@ -1,7 +1,7 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.3.0",
+  "version": "4.3.1",
   "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {

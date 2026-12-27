@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Ghost Core – Premium</title>
 <link rel="icon" type="image/png" href="assets/ghost-core-icon.png" />
-<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<script src="./assets/lucide-0.469.0.min.js"></script>
 <style>
   :root{
     --bg:#06050a;
@@ -1421,6 +1421,7 @@
   .gaming-dvr-note{margin:-3px 0 12px;color:var(--muted);font-size:11px;line-height:1.55}
   @media(max-width:560px){.gaming-control-card{grid-template-columns:32px minmax(0,1fr) auto;gap:9px;padding:12px}.gaming-card-icon{width:32px;height:32px}}
 </style>
+<link rel="stylesheet" href="./ui-polish.css">
 </head>
 <body class="booting">
 
@@ -1438,12 +1439,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.2.4 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.3.1 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.2.4</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.3.1</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -1585,6 +1586,7 @@
   <section class="tw-modal" id="tw-preset-modal" role="dialog" aria-modal="true" aria-labelledby="tw-preset-title"></section>
 </div>
 
+<script src="./ui-polish.js"></script>
 <script>
 const state = {
   user:"", discordUsername:"", discordUsernameSynced:true, discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle",
@@ -1775,7 +1777,7 @@ const PAGES = {
 };
 
 const $ = s=>document.querySelector(s);
-const icons = ()=>window.lucide && lucide.createIcons();
+const icons = renderPendingIcons;
 
 function toast(msg, icon="check-circle-2"){
   const el = document.createElement("div");
@@ -2107,15 +2109,7 @@ function activeCount(id){
   const applied=supported.filter(tweak=>checkForTweak(tweak.checkKey).status==="applied").length;
   return `${applied}/${supported.length}`;
 }
-function renderNav(){
-  $("#nav").innerHTML = NAV.map(g=>`
-    <div class="nav-group"><h6>${g.group}</h6>
-      ${g.items.map(it=>`<button class="nav-item ${state.page===it.id?"active":""} ${it.comingSoon?"coming-soon":""} ${it.isNew?"is-new":""}" data-id="${it.id}" title="${it.label}${it.comingSoon?" · Coming Soon":it.isNew?" · NEW":""}" aria-current="${state.page===it.id?"page":"false"}">
-        <i data-lucide="${it.icon}"></i><span class="lbl">${it.label}</span>${it.isNew?'<span class="nav-badge">NEW</span>':""}${it.comingSoon?'<span class="nav-badge soon">Coming Soon</span>':""}${activeCount(it.id)?`<span class="count mono">${activeCount(it.id)}</span>`:""}</button>`).join("")}
-    </div>`).join("");
-  $("#nav").querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>go(b.dataset.id));
-  icons();
-}
+function renderNav(){ renderStableNav(); }
 
 function go(id){
   const prev=state.page;
@@ -2128,7 +2122,7 @@ function go(id){
   else if(id==="gamemode") c.innerHTML=gameModePage();
   else if(id==="gaming") c.innerHTML=gamingPage();
   else if(id==="library") c.innerHTML=gameLibraryPage();
-  else if(id==="messages") c.innerHTML=messagesPage();
+  else if(id==="messages") { const markup=messagesPage(); c.innerHTML=markup; c._socialMarkup=markup; c._socialConversation=socialState.activeConversation; }
   else if(id==="check") c.innerHTML=checkPage();
   else if(id==="repair") c.innerHTML=repairPage();
   else if(id==="cleanup") c.innerHTML=cleanupPage();
@@ -2637,7 +2631,9 @@ async function setFriendRailStatus(status){
   }
 }
 
-function renderFriendRail(){
+function renderFriendRail(){ renderStableFriendRail(renderFriendRailContent); }
+
+function renderFriendRailContent(){
   const root=$("#friend-rail-list");
   if(!root) return;
   updateFriendRailProfile();
@@ -2679,7 +2675,7 @@ function renderFriendRail(){
       <div class="friend-rail-actions">
         <button class="friend-rail-action" type="button" data-rail-message="${escapeHtml(friend.username)}" aria-label="Nachricht an ${escapeHtml(friend.username)} öffnen"><i data-lucide="message-square"></i></button>
         ${socialState.currentGame?`<button class="friend-rail-action" type="button" data-rail-invite="${escapeHtml(friend.username)}" title="${escapeHtml(socialState.currentGame.name)} einladen" aria-label="${escapeHtml(friend.username)} zu ${escapeHtml(socialState.currentGame.name)} einladen"><i data-lucide="gamepad-2"></i></button>`:""}
-        <details class="friend-rail-menu"><summary aria-label="Aktionen für ${escapeHtml(friend.username)}"><i data-lucide="ellipsis"></i></summary><div class="friend-rail-menu-options">
+        <details class="friend-rail-menu" data-rail-menu="${escapeHtml(friend.username)}"><summary aria-label="Aktionen für ${escapeHtml(friend.username)}"><i data-lucide="ellipsis"></i></summary><div class="friend-rail-menu-options">
           <button type="button" data-rail-remove="${escapeHtml(friend.username)}">Freund entfernen</button>
           <button type="button" data-rail-block="${escapeHtml(friend.username)}">Blockieren</button>
         </div></details>
@@ -2691,8 +2687,8 @@ function renderFriendRail(){
     return;
   }
   root.innerHTML=
-    `${online.length?`<details class="friend-rail-section" open><summary>Online ${online.length}</summary>${online.map(renderFriend).join("")}</details>`:""}`+
-    `${offline.length?`<details class="friend-rail-section" open><summary>Offline ${offline.length}</summary>${offline.map(renderFriend).join("")}</details>`:""}`;
+    `${online.length?`<details class="friend-rail-section" data-rail-group="online" open><summary>Online ${online.length}</summary>${online.map(renderFriend).join("")}</details>`:""}`+
+    `${offline.length?`<details class="friend-rail-section" data-rail-group="offline" open><summary>Offline ${offline.length}</summary>${offline.map(renderFriend).join("")}</details>`:""}`;
   root.querySelectorAll("[data-rail-message]").forEach(button=>
     button.addEventListener("click",()=>openConversation(button.dataset.railMessage)));
   root.querySelectorAll("[data-rail-chat]").forEach(button=>
@@ -2740,7 +2736,17 @@ async function initializeSocial(){
   if(state.page==="settings") renderSettingsPage();
 }
 
+let socialRefreshInFlight=null, socialRefreshQueued=false;
 async function refreshSocialData(){
+  if(socialRefreshInFlight){socialRefreshQueued=true; return socialRefreshInFlight;}
+  socialRefreshInFlight=performSocialRefresh();
+  try{return await socialRefreshInFlight;} finally{
+    socialRefreshInFlight=null;
+    if(socialRefreshQueued){socialRefreshQueued=false; void refreshSocialData();}
+  }
+}
+
+async function performSocialRefresh(){
   if(socialState.demoMode||socialState.status!=="ready"||!window.ghostSocial) return;
   const jobs=await Promise.allSettled([
     window.ghostSocial.listConnections(),
@@ -2848,6 +2854,7 @@ function messagesPage(){
     ?'<div class="social-error">Dein Discord-Benutzername konnte noch nicht als Freundesname gespeichert werden. Führe im Projektordner „npx supabase db push“ aus. Falls die Migration bereits angewendet ist, ist der Name möglicherweise noch durch ein älteres Profil belegt.</div>'
     :"";
   const error=socialState.error?`<div class="social-error">${escapeHtml(socialState.error)}</div>`:"";
+  if(socialState.view==="friends") return friendHubPage(error,discordNameSyncNotice,noUsername);
   const compactChat=socialState.view==="chats"&&Boolean(socialState.activeConversation)&&!socialState.mobileShowList;
   return `<div class="page ${compactChat?"social-chat-page":""}"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2><p>Suche mit dem eindeutigen Discord-Benutzernamen. Discord-IDs und E-Mail-Adressen werden nicht angezeigt.</p></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="social-demo-open">Demo-Chat testen</button><button class="btn btn-primary btn-sm" id="social-add-friend"><i data-lucide="user-round-plus"></i>Freund hinzufügen</button><button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i>Aktualisieren</button></div></div>
     ${socialState.demoMode?'<div class="social-error">Demo-Modus: Nachrichten und Reaktionen werden nur lokal auf diesem PC gespeichert und nicht an Supabase gesendet.</div>':""}
@@ -2860,13 +2867,12 @@ function messagesPage(){
 }
 
 function openFriendsMenu(){
-  socialState.view="friends";
-  socialState.searchQuery="";
-  socialState.searchResults=[];
-  go("messages");
-  requestAnimationFrame(()=>{
-    $("#social-user-search")?.focus();
-  });
+  if(state.page!=="messages"||socialState.view!=="friends"){
+    socialState.view="friends";
+    socialState.searchQuery=""; socialState.searchResults=[]; socialState.searchError="";
+    go("messages");
+  }
+  requestAnimationFrame(()=>$("#social-user-search")?.focus());
 }
 
 async function openConversation(username){
@@ -2974,8 +2980,7 @@ async function refreshSocialMessages(){
     renderNav();
     if(state.page==="messages"){
       renderSocialPage();
-      const list=$("#chat-messages");
-      if(list) list.scrollTop=list.scrollHeight;
+      // renderSocialPage preserves the reader position and follows new messages at the bottom.
     }
   }catch(error){
     socialState.error=error.message||"Nachrichten konnten nicht geladen werden.";
@@ -2985,56 +2990,50 @@ async function refreshSocialMessages(){
 
 function renderSocialPage(){
   if(state.page!=="messages") return;
-  const active=document.activeElement;
-  const focusId=active?.id&&$("#content").contains(active)?active.id:null;
-  const selectionStart=focusId&&typeof active.selectionStart==="number"?active.selectionStart:null;
-  const selectionEnd=focusId&&typeof active.selectionEnd==="number"?active.selectionEnd:selectionStart;
-  const activeValue=focusId&&("value" in active)?active.value:null;
-  const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=messagesPage();
-  content.scrollTop=scrollTop;
-  if(focusId){
-    const replacement=$("#"+focusId);
-    if(replacement&&activeValue!==null) replacement.value=activeValue;
-    replacement?.focus();
-    if(replacement&&selectionStart!==null&&typeof replacement.setSelectionRange==="function"){
-      replacement.setSelectionRange(
-        Math.min(selectionStart,replacement.value.length),
-        Math.min(selectionEnd,replacement.value.length),
-      );
-    }
+  const content=$("#content"), markup=messagesPage();
+  if(content._socialMarkup===markup) return;
+  const active=document.activeElement, focusId=active?.id&&content.contains(active)?active.id:null;
+  const value=focusId&&("value" in active)?active.value:null;
+  const start=focusId&&typeof active.selectionStart==="number"?active.selectionStart:null;
+  const end=start!==null?active.selectionEnd:null;
+  const sameChat=content._socialConversation===socialState.activeConversation;
+  const draft=sameChat?$("#chat-message-input")?.value:null;
+  const scroll=content.scrollTop, listScroll=$("#social-list-content")?.scrollTop||0;
+  const chat=$("#chat-messages"), chatScroll=chat?.scrollTop||0;
+  const chatAtEnd=!chat||chat.scrollHeight-chat.clientHeight-chat.scrollTop<35;
+  const menus=new Set(Array.from(content.querySelectorAll("details[data-social-menu][open]"),el=>el.dataset.socialMenu));
+  const blocked=content.querySelector("[data-social-section=blocked]")?.open;
+  content.innerHTML=markup; content._socialMarkup=markup; content._socialConversation=socialState.activeConversation;
+  content.querySelectorAll("details[data-social-menu]").forEach(el=>{if(menus.has(el.dataset.socialMenu)) el.open=true});
+  const block=content.querySelector("[data-social-section=blocked]"); if(block&&blocked) block.open=true;
+  const input=$("#chat-message-input"); if(input&&draft!==null&&draft!==undefined) input.value=draft;
+  const replacement=focusId?document.getElementById(focusId):null;
+  if(replacement&&content.contains(replacement)){
+    if(value!==null) replacement.value=value; replacement.focus({preventScroll:true});
+    if(start!==null&&typeof replacement.setSelectionRange==="function") replacement.setSelectionRange(start,end);
   }
-  icons();
-  bind("messages");
+  content.scrollTop=scroll; const list=$("#social-list-content"); if(list) list.scrollTop=listScroll;
+  const nextChat=$("#chat-messages"); if(nextChat) nextChat.scrollTop=chatAtEnd?nextChat.scrollHeight:chatScroll;
+  icons(); bind("messages");
 }
 
-let socialSearchTimer=null;
-let socialSearchRequest=0;
+let socialSearchTimer=null, socialSearchRequest=0;
 async function searchSocialUsers(query){
-  socialState.searchQuery=query;
+  socialState.searchQuery=query; socialState.searchError="";
   const requestId=++socialSearchRequest;
   if(socialSearchTimer) clearTimeout(socialSearchTimer);
   socialState.searchResults=[];
-  if(query.trim().length<2){
-    socialState.searchBusy=false;
-    renderSocialPage();
-    return;
-  }
-  socialState.searchBusy=true;
-  if(state.page==="messages"&&socialState.view==="friends") renderSocialPage();
+  const input=$("#social-user-search"); if(input&&input.value!==query) input.value=query;
+  socialState.searchBusy=query.trim().length>=2; updateFriendSearchResults();
+  if(!socialState.searchBusy) return;
   socialSearchTimer=setTimeout(async()=>{
     try{
       const results=await window.ghostSocial.searchUsers(query.trim());
-      if(requestId!==socialSearchRequest) return;
-      socialState.searchResults=results||[];
+      if(requestId===socialSearchRequest) socialState.searchResults=results||[];
     }catch(error){
-      if(requestId!==socialSearchRequest) return;
-      socialState.error=error.message||"Suche fehlgeschlagen.";
+      if(requestId===socialSearchRequest) socialState.searchError=error.message||"Suche fehlgeschlagen.";
     }finally{
-      if(requestId===socialSearchRequest){
-        socialState.searchBusy=false;
-        if(state.page==="messages"&&socialState.view==="friends") renderSocialPage();
-      }
+      if(requestId===socialSearchRequest){socialState.searchBusy=false; updateFriendSearchResults();}
     }
   },250);
 }
