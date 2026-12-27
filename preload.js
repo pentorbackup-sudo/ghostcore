@@ -66,6 +66,12 @@ contextBridge.exposeInMainWorld("ghostGameMode", {
   addGame: (gameId, profile) => ipcRenderer.invoke("gamemode:add-game", gameId, profile),
   removeGame: gameId => ipcRenderer.invoke("gamemode:remove-game", gameId),
   setGameProfile: (gameId, profile) => ipcRenderer.invoke("gamemode:set-game-profile", gameId, profile),
+  setGameAutoDetect: (gameId, enabled) => ipcRenderer.invoke("gamemode:set-game-auto", gameId, enabled),
+  releaseRam: () => ipcRenderer.invoke("gamemode:release-ram"),
+  confirmGame: (exePath, name) => ipcRenderer.invoke("gamemode:confirm-game", exePath, name),
+  pickGameExe: () => ipcRenderer.invoke("gamemode:pick-game-exe"),
+  ignoreProcess: (exePath, name) => ipcRenderer.invoke("gamemode:ignore-process", exePath, name),
+  clearIgnored: () => ipcRenderer.invoke("gamemode:clear-ignored"),
   requestElevation: () => ipcRenderer.invoke("gamemode:request-elevation"),
   onState: callback => {
     if (typeof callback !== "function") return () => {};
@@ -82,10 +88,12 @@ contextBridge.exposeInMainWorld("ghostSocial", {
   getPrivacy: () => ipcRenderer.invoke("social:privacy"),
   updateProfile: (username, displayName) => ipcRenderer.invoke("social:update-profile", username, displayName),
   updatePrivacy: settings => ipcRenderer.invoke("social:update-privacy", settings),
+  updatePresenceStatus: status => ipcRenderer.invoke("social:update-presence-status", status),
   searchUsers: query => ipcRenderer.invoke("social:search-users", query),
   listConnections: () => ipcRenderer.invoke("social:list-connections"),
   sendFriendRequest: username => ipcRenderer.invoke("social:send-friend-request", username),
   respondFriendRequest: (requestId, accept) => ipcRenderer.invoke("social:respond-friend-request", requestId, accept),
+  cancelFriendRequest: requestId => ipcRenderer.invoke("social:cancel-friend-request", requestId),
   removeFriend: username => ipcRenderer.invoke("social:remove-friend", username),
   blockUser: username => ipcRenderer.invoke("social:block-user", username),
   unblockUser: username => ipcRenderer.invoke("social:unblock-user", username),
@@ -96,6 +104,9 @@ contextBridge.exposeInMainWorld("ghostSocial", {
   watchConversation: conversationId => ipcRenderer.invoke("social:watch-conversation", conversationId),
   listMessages: conversationId => ipcRenderer.invoke("social:list-messages", conversationId),
   sendMessage: (conversationId, body) => ipcRenderer.invoke("social:send-message", conversationId, body),
+  sendImage: conversationId => ipcRenderer.invoke("social:send-image", conversationId),
+  getCurrentGame: () => ipcRenderer.invoke("social:current-game"),
+  inviteToGame: username => ipcRenderer.invoke("social:invite-game", username),
   toggleReaction: (messageId, conversationId, emoji) =>
     ipcRenderer.invoke("social:toggle-reaction", messageId, conversationId, emoji),
   listPresence: () => ipcRenderer.invoke("social:list-presence"),
@@ -105,4 +116,38 @@ contextBridge.exposeInMainWorld("ghostSocial", {
     ipcRenderer.on("social:event", listener);
     return () => ipcRenderer.removeListener("social:event", listener);
   },
+});
+
+contextBridge.exposeInMainWorld("ghostTweaks", {
+  list: () => ipcRenderer.invoke("tweaks:list"),
+  apply: ids => ipcRenderer.invoke("tweaks:apply", ids),
+  restore: ids => ipcRenderer.invoke("tweaks:restore", ids),
+  listSnapshots: () => ipcRenderer.invoke("tweaks:snapshots:list"),
+  createSnapshot: () => ipcRenderer.invoke("tweaks:snapshots:create"),
+  restoreSnapshot: id => ipcRenderer.invoke("tweaks:snapshots:restore", id),
+  deleteSnapshot: id => ipcRenderer.invoke("tweaks:snapshots:delete", id),
+});
+
+contextBridge.exposeInMainWorld("ghostDrivers", {
+  scan: () => ipcRenderer.invoke("drivers:scan"),
+  download: (scanId, updateIds) => ipcRenderer.invoke("drivers:download", scanId, updateIds),
+});
+
+contextBridge.exposeInMainWorld("ghostCleanup", {
+  scan: () => ipcRenderer.invoke("cleanup:scan"),
+  deleteSelected: (scanId, categoryIds) =>
+    ipcRenderer.invoke("cleanup:delete", scanId, categoryIds),
+});
+
+contextBridge.exposeInMainWorld("ghostNetwork", {
+  scan: () => ipcRenderer.invoke("network:scan"),
+  runTests: () => ipcRenderer.invoke("network:tests"),
+  probe: () => ipcRenderer.invoke("network:probe"),
+  flushDnsCache: () => ipcRenderer.invoke("network:flush-dns-cache"),
+  getHistory: () => ipcRenderer.invoke("network:history"),
+  getDnsPresets: () => ipcRenderer.invoke("network:dns-presets"),
+  getChangeState: () => ipcRenderer.invoke("network:change-state"),
+  applyChange: input => ipcRenderer.invoke("network:apply-change", input),
+  confirmChange: changeId => ipcRenderer.invoke("network:confirm-change", changeId),
+  restoreChange: changeId => ipcRenderer.invoke("network:restore-change", changeId),
 });

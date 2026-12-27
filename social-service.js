@@ -1,5 +1,12 @@
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+
 const CONVERSATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const USERNAME_PATTERN = /^[a-z0-9_][a-z0-9_.]{0,30}[a-z0-9_]$/;
+const PRESENCE_STATUSES = new Set(["online", "offline", "dnd"]);
+const CHAT_IMAGE_BUCKET = "ghostcore-chat-images";
+const CHAT_IMAGE_LIMIT = 5 * 1024 * 1024;
 const REACTION_PATTERN = /^(?:❤️|😂|🔥|👍|😮|😢|🎮)$/u;
 
 function createSocialService({ getClient, getWindow, getGameLibrary }) {
@@ -25,6 +32,13 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
           "Die Supabase-Funktion social_get_profile() fehlt im Schema-Cache. " +
           "Führe im Projektordner „npx supabase db push“ aus. Falls die Migration schon angewendet ist, " +
           "führe im Supabase SQL Editor „NOTIFY pgrst, 'reload schema';“ aus.",
+        );
+      }
+      if (error.code === "PGRST202") {
+        throw new Error(
+          `Die Supabase-Funktion ${name}() fehlt im Schema-Cache. ` +
+          "Führe im Projektordner „npx supabase db push“ aus und " +
+          "lade anschließend in Supabase „NOTIFY pgrst, 'reload schema';“.",
         );
       }
       throw new Error(error.message || "Supabase-Anfrage fehlgeschlagen.");
@@ -80,14 +94,15 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   async function sendHeartbeat() {
     if (!started || heartbeatInFlight) return heartbeatInFlight;
     heartbeatInFlight = (async () => {
-      const privacy = await getPrivacy();
-      if (privacy.presenceHidden) {
+      const profile = await getProfile();
+      if (!profile) throw new Error("Dein Ghost-Core-Profil konnte nicht geladen werden.");
+      if (profile.presence_hidden === true || profile.presence_status === "offline") {
         await rpc("social_stop_presence");
         emit("presence-local", {});
         return;
       }
       let gameName = null;
-      if (privacy.shareGameActivity) {
+      if (profile.share_game_activity === true) {
         try {
           const game = await getGameLibrary().getRunningGame();
           if (game && typeof game.name === "string") gameName = game.name;
@@ -227,6 +242,14 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     return rpc("social_respond_friend_request", { p_request_id: requestId, p_accept: accept });
   }
 
+  async function cancelFriendRequest(requestId) {
+    if (typeof requestId !== "string" || !CONVERSATION_ID_PATTERN.test(requestId)) {
+      throw new Error("Ungültige Freundschaftsanfrage.");
+    }
+    await requireSession();
+    return rpc("social_cancel_friend_request", { p_request_id: requestId });
+  }
+
   async function removeFriend(username) {
     await requireSession();
     return rpc("social_remove_friend", { p_username: requireUsername(username) });
@@ -276,7 +299,21 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
       p_conversation_id: requireConversationId(conversationId),
     });
     await rpc("social_mark_conversation_read", { p_conversation_id: conversationId });
-    return Array.isArray(messages) ? messages.reverse() : [];
+    if (!Array.isArray(messages)) return [];
+    const client = getClient();
+    const orderedMessages = messages.reverse();
+    const attachments = orderedMessages.filter(message => message.attachment_path);
+    if (attachments.length) {
+      const { data, error } = await client.storage.from(CHAT_IMAGE_BUCKET)
+        .createSignedUrls(attachments.map(message => message.attachment_path), 3600);
+      if (error) throw new Error(error.message || "Bildanhang konnte nicht geladen werden.");
+      attachments.forEach((message, index) => {
+        const signedUrl = data?.[index]?.signedUrl;
+        if (!signedUrl) throw new Error("Für einen Bildanhang wurde kein sicherer Abruflink erstellt.");
+        message.attachment_url = signedUrl;
+      });
+    }
+    return orderedMessages;
   }
 
   async function sendMessage(conversationId, body) {
@@ -288,6 +325,81 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
       p_conversation_id: requireConversationId(conversationId),
       p_body: body,
     });
+  }
+
+  async function sendImage(conversationId, filePath) {
+    const id = requireConversationId(conversationId);
+    if (typeof filePath !== "string" || !path.isAbsolute(filePath)) {
+      throw new Error("Ungültige Bilddatei.");
+    }
+    const stats = await fs.promises.stat(filePath);
+    if (!stats.isFile() || stats.size < 1 || stats.size > CHAT_IMAGE_LIMIT) {
+      throw new Error("Bilder müssen größer als 0 Byte und höchstens 5 MB groß sein.");
+    }
+    const buffer = await fs.promises.readFile(filePath);
+    const imageTypes = [
+      {
+        mime: "image/png",
+        extension: "png",
+        matches: data => data.length >= 8 &&
+          data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+      },
+      { mime: "image/jpeg", extension: "jpg", matches: data => data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff },
+      { mime: "image/gif", extension: "gif", matches: data => data.length >= 6 && ["GIF87a", "GIF89a"].includes(data.subarray(0, 6).toString("ascii")) },
+      { mime: "image/webp", extension: "webp", matches: data => data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP" },
+    ];
+    const imageType = imageTypes.find(type => type.matches(buffer));
+    if (!imageType) throw new Error("Nur gültige PNG-, JPEG-, GIF- oder WebP-Bilder können angehängt werden.");
+
+    const client = await requireSession();
+    const { data: sessionData, error: sessionError } = await client.auth.getSession();
+    if (sessionError) throw sessionError;
+    const userId = sessionData.session?.user?.id;
+    if (typeof userId !== "string") throw new Error("Bitte verbinde zuerst dein Discord-Konto.");
+
+    const rawName = path.basename(filePath).replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    const fileName = Array.from(rawName || `bild.${imageType.extension}`).slice(0, 128).join("");
+    const objectPath = `${id}/${userId}/${crypto.randomUUID()}.${imageType.extension}`;
+    const { error: uploadError } = await client.storage.from(CHAT_IMAGE_BUCKET).upload(objectPath, buffer, {
+      contentType: imageType.mime,
+      cacheControl: "3600",
+      upsert: false,
+    });
+    if (uploadError) throw new Error(uploadError.message || "Bild konnte nicht hochgeladen werden.");
+
+    try {
+      await rpc("social_send_image_message", {
+        p_conversation_id: id,
+        p_attachment_path: objectPath,
+        p_attachment_name: fileName,
+        p_attachment_mime: imageType.mime,
+      });
+    } catch (error) {
+      const { error: removeError } = await client.storage.from(CHAT_IMAGE_BUCKET).remove([objectPath]);
+      if (removeError) {
+        console.error("Ghost Core: nicht verwendeter Chat-Bildanhang konnte nicht entfernt werden:", removeError.message);
+      }
+      throw error;
+    }
+    return { sent: true, fileName };
+  }
+
+  async function getCurrentGame() {
+    const game = await getGameLibrary().getRunningGame();
+    return game && typeof game.name === "string" ? { name: game.name } : null;
+  }
+
+  async function inviteToGame(username) {
+    const safeUsername = requireUsername(username);
+    await requireSession();
+    const game = await getCurrentGame();
+    if (!game) throw new Error("Es wurde gerade kein Spiel erkannt, zu dem du einladen kannst.");
+    const created = await createConversation(safeUsername);
+    const row = normalizeRow(created);
+    const conversationId = typeof created === "string" ? created : row?.conversation_id || row?.id;
+    requireConversationId(conversationId);
+    await sendMessage(conversationId, `🎮 Spieleinladung: Ich spiele gerade ${game.name}. Möchtest du mitspielen?`);
+    return { conversationId, gameName: game.name };
   }
 
   async function toggleReaction(messageId, conversationId, emoji) {
@@ -333,6 +445,23 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     return getPrivacy();
   }
 
+  async function updatePresenceStatus(status) {
+    if (!PRESENCE_STATUSES.has(status)) throw new Error("Ungültiger Präsenzstatus.");
+    const updatedStatus = await rpc("social_update_presence_status", { p_status: status });
+    if (updatedStatus !== status) throw new Error("Supabase hat den angeforderten Präsenzstatus nicht bestätigt.");
+    let warning = "";
+    if (started && status !== "offline") {
+      try {
+        await sendHeartbeat();
+      } catch (error) {
+        warning = `Status gespeichert, aber die Online-Präsenz konnte nicht sofort aktualisiert werden: ${error.message}`;
+        emit("error", { message: warning });
+      }
+    }
+    if (status === "offline") emit("presence-local", {});
+    return { presence_status: status, warning };
+  }
+
   return {
     start,
     stop,
@@ -341,10 +470,12 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     getPrivacy,
     updateProfile,
     updatePrivacy,
+    updatePresenceStatus,
     searchUsers,
     listConnections,
     sendFriendRequest,
     respondFriendRequest,
+    cancelFriendRequest,
     removeFriend,
     blockUser,
     unblockUser,
@@ -354,6 +485,9 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     listConversations,
     listMessages,
     sendMessage,
+    sendImage,
+    getCurrentGame,
+    inviteToGame,
     toggleReaction,
     listFriendPresence,
   };

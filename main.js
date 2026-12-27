@@ -5,6 +5,10 @@ const { autoUpdater } = require("electron-updater");
 const { execFile } = require("child_process");
 const { createGameLibrary } = require("./game-library");
 const { createGameModeService } = require("./game-mode-service");
+const { createTweakService } = require("./tweak-service");
+const { createMaintenanceService } = require("./maintenance-service");
+const { createNetworkService } = require("./network-service");
+const { createDriverService } = require("./driver-service");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
@@ -23,8 +27,13 @@ let updateWindow;
 let systemScanInFlight;
 let gameLibrary;
 let gameModeService;
+let tweakService;
+let maintenanceService;
+let networkService;
+let driverService;
 let socialService;
 let gameModeShutdownCompleted = false;
+let networkShutdownCompleted = false;
 let updateCheckInProgress = false;
 let allowUpdateWindowClose = false;
 let updaterState = {
@@ -46,6 +55,36 @@ function Read-RegistryValue {
   $property = $entry.PSObject.Properties[$Name]
   if ($null -eq $property) { return $null }
   return $property.Value
+}
+
+function Read-PowerCfgValue {
+  param([string]$Subgroup, [string]$Setting)
+  $out = (& powercfg /q SCHEME_CURRENT $Subgroup $Setting 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0) { return $null }
+  $ac = $null
+  $dc = $null
+  $acMatch = [regex]::Match($out, '(?is)(?:Current AC|Netzbetrieb|AC Power).*?0x([0-9a-fA-F]+)')
+  $dcMatch = [regex]::Match($out, '(?is)(?:Current DC|Batteriebetrieb|DC Power|Battery).*?0x([0-9a-fA-F]+)')
+  if ($acMatch.Success) { $ac = [Convert]::ToInt32($acMatch.Groups[1].Value, 16) }
+  if ($dcMatch.Success) { $dc = [Convert]::ToInt32($dcMatch.Groups[1].Value, 16) }
+  foreach ($line in ($out -split "\r?\n")) {
+    $hex = [regex]::Match([string]$line, '0x([0-9a-fA-F]+)')
+    if (-not $hex.Success) { continue }
+    if ($line -match '(?i)(AC|Netzbetrieb|Current.*Power)') {
+      $ac = [Convert]::ToInt32($hex.Groups[1].Value, 16)
+    } elseif ($line -match '(?i)(DC|Batterie|Battery|On Battery)') {
+      $dc = [Convert]::ToInt32($hex.Groups[1].Value, 16)
+    }
+  }
+  if ($null -eq $ac -or $null -eq $dc) {
+    $matches = [regex]::Matches($out, '0x([0-9a-fA-F]+)')
+    if ($matches.Count -ge 2) {
+      if ($null -eq $ac) { $ac = [Convert]::ToInt32($matches[0].Groups[1].Value, 16) }
+      if ($null -eq $dc) { $dc = [Convert]::ToInt32($matches[1].Groups[1].Value, 16) }
+    }
+  }
+  if ($null -eq $ac -or $null -eq $dc) { return $null }
+  return [ordered]@{ ac = [int]$ac; dc = [int]$dc }
 }
 
 $os = Get-CimInstance -ClassName Win32_OperatingSystem
@@ -129,21 +168,97 @@ if ($drive) {
     mouseThreshold1 = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold1'
     mouseThreshold2 = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseThreshold2'
     menuShowDelay = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'MenuShowDelay'
+    explorerHideFileExt = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideFileExt'
+    explorerHiddenFiles = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Hidden'
+    explorerFullPath = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'FullPath'
     advertisingIdEnabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo' 'Enabled'
+    gameDvrHistory = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled'
+    keyboardSpeed = Read-RegistryValue 'HKCU:\Control Panel\Keyboard' 'KeyboardSpeed'
+    keyboardDelay = Read-RegistryValue 'HKCU:\Control Panel\Keyboard' 'KeyboardDelay'
+    mouseTrails = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseTrails'
+    locationAccess = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location' 'Value'
+    feedbackCount = Read-RegistryValue 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod'
+    tipsSoftLanding = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SoftLandingEnabled'
+    tipsSubscribed338389 = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SubscribedContent-338389Enabled'
+    tipsSubscribed310093 = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SubscribedContent-310093Enabled'
+    tipsSystemPane = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SystemPaneSuggestionsEnabled'
+    appsSilent = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SilentInstalledAppsEnabled'
+    appsPreInstalled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'PreInstalledAppsEnabled'
+    appsOemPreInstalled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'OemPreInstalledAppsEnabled'
+    explorerShowRecent = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' 'ShowRecent'
+    explorerShowFrequent = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer' 'ShowFrequent'
+    searchboxTaskbarMode = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode'
+    startTrackDocs = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackDocs'
     hiberbootEnabled = Read-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' 'HiberbootEnabled'
+    screenSaveActive = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'ScreenSaveActive'
+    screenSaveIsSecure = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'ScreenSaveIsSecure'
+    screenSaveTimeOut = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'ScreenSaveTimeOut'
+    displayOff = Read-PowerCfgValue '7516b95f-f776-4464-8c53-06167f40cc99' '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+    sleepAfter = Read-PowerCfgValue '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'
+    diskOff = Read-PowerCfgValue '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    usbSuspend = Read-PowerCfgValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+    displayOffShort = Read-PowerCfgValue '7516b95f-f776-4464-8c53-06167f40cc99' '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+    displayOffNever = Read-PowerCfgValue '7516b95f-f776-4464-8c53-06167f40cc99' '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+    sleepAfterShort = Read-PowerCfgValue '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'
+    sleepNever = Read-PowerCfgValue '238c9fa8-0aad-41ed-83f4-97be242c8f20' '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'
+    diskOffShort = Read-PowerCfgValue '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    diskNever = Read-PowerCfgValue '0012ee47-9041-4b5d-9b77-535fba8b1442' '6738e2c4-e8a5-4a42-b16a-e040e769756e'
+    wakeTimers = Read-PowerCfgValue '238c9fa8-0aad-41ed-83f4-97be242c8f20' 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'
+    pcieAspm = Read-PowerCfgValue '501a4d13-42af-4429-9fd1-a8218c268e20' 'ee12f906-d277-404b-b6da-e5fa1a576df5'
+    hibernateEnabled = Read-RegistryValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
     telemetry = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'AllowTelemetry'
     activityFeed = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'EnableActivityFeed'
     publishUserActivities = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'PublishUserActivities'
     uploadUserActivities = Read-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' 'UploadUserActivities'
     searchSuggestionsDisabled = Read-RegistryValue 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableSearchBoxSuggestions'
     explorerLaunchTo = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'LaunchTo'
-    classicContextMenu = Test-Path -LiteralPath 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32'
+    lockScreenTipsOverlay = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'RotatingLockScreenOverlayEnabled'
+    lockScreenTipsSubscribed = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'SubscribedContent-338387Enabled'
+    spotlightEnabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager' 'RotatingLockScreenEnabled'
+    autoplayDisabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' 'DisableAutoplay'
+    startRecommendations = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_IrisRecommendations'
+    searchHighlights = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\SearchSettings' 'IsDynamicSearchBoxEnabled'
+    gameBarTips = Read-RegistryValue 'HKCU:\Software\Microsoft\GameBar' 'ShowStartupPanel'
+    animateMinimize = Read-RegistryValue 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate'
+    enableTransparency = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency'
+    startupDelay = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize' 'StartupDelayInMSec'
+    waitForIdle = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize' 'WaitForIdleState'
+    backgroundAppsDisabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
+    taskbarAnimations = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations'
+    mouseSensitivity = Read-RegistryValue 'HKCU:\Control Panel\Mouse' 'MouseSensitivity'
+    wheelScrollLines = Read-RegistryValue 'HKCU:\Control Panel\Desktop' 'WheelScrollLines'
+    tailoredExperiences = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy' 'TailoredExperiencesWithDiagnosticDataEnabled'
+    tailoredPolicy = Read-RegistryValue 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' 'DisableTailoredExperiencesWithDiagnosticData'
+    startTrackProgs = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackProgs'
+    clipboardHistory = Read-RegistryValue 'HKCU:\Software\Microsoft\Clipboard' 'EnableClipboardHistory'
+    errorReportingDisabled = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\Windows Error Reporting' 'Disabled'
+    onlineSpeechAccepted = Read-RegistryValue 'HKCU:\Software\Microsoft\Speech_OneCore\Settings\OnlineSpeechPrivacy' 'HasAccepted'
+    inputTextRestricted = Read-RegistryValue 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitTextCollection'
+    inputInkRestricted = Read-RegistryValue 'HKCU:\Software\Microsoft\InputPersonalization' 'RestrictImplicitInkCollection'
+    inputHarvestContacts = Read-RegistryValue 'HKCU:\Software\Microsoft\InputPersonalization\TrainedDataStore' 'HarvestContacts'
+    inputInkingValue = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CPSS\Store\InkingAndTypingPersonalization' 'Value'
+    personalizationAccepted = Read-RegistryValue 'HKCU:\Software\Microsoft\Personalization\Settings' 'AcceptedPrivacyPolicy'
+    webcamAccess = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam' 'Value'
+    webcamNonPackaged = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged' 'Value'
+    microphoneAccess = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone' 'Value'
+    microphoneNonPackaged = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged' 'Value'
+    taskbarAl = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAl'
+    taskbarDa = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarDa'
+    showTaskViewButton = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowTaskViewButton'
+    showSecondsInSystemClock = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowSecondsInSystemClock'
+    useCompactMode = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'UseCompactMode'
+    hideIcons = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideIcons'
+    syncProviderNotifications = Read-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowSyncProviderNotifications'
   }
 } | ConvertTo-Json -Compress -Depth 6
 `;
 
 function numericValue(value) {
   if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "object" && value !== null &&
+      Number.isFinite(Number(value.ac)) && Number.isFinite(Number(value.dc))) {
+    return value;
+  }
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -186,17 +301,41 @@ function buildSystemScan(inventory) {
     });
   };
 
-  addCheck(
+  const addLooseCheck = (key, title, names, test, notAppliedStatus, notAppliedDetail) => {
+    const values = names.map(registryNumber);
+    if (values.some(value => value === null)) {
+      checks.push({ key, title, status: notAppliedStatus, detail: notAppliedDetail });
+      return;
+    }
+    checks.push(makeScanCheck(key, title, values, test, notAppliedStatus, notAppliedDetail));
+  };
+  const textValue = name => typeof settings[name] === "string" ? settings[name].toLowerCase() : null;
+  const addTextCheck = (key, title, names, expected, appliedDetail, notAppliedDetail) => {
+    const values = names.map(textValue);
+    const applied = values.every(value => value === expected);
+    checks.push({
+      key, title, status: applied ? "applied" : "optional",
+      detail: applied ? appliedDetail : notAppliedDetail,
+    });
+  };
+
+  addLooseCheck(
     "gaming:0", "Windows Game Mode",
-    ["gameModeAllowed", "autoGameModeEnabled"],
-    values => values.every(value => value === 1),
-    "recommended", "Der Spielmodus ist nicht eindeutig aktiviert. Prüfe ihn in Windows unter Einstellungen → Gaming → Spielmodus.",
+    ["autoGameModeEnabled"],
+    values => values[0] === 1,
+    "recommended", "Der Windows-Spielmodus ist nicht aktiviert. Prüfe ihn in Windows unter Einstellungen → Gaming → Spielmodus.",
   );
-  addCheck(
+  addLooseCheck(
     "gaming:2", "Game DVR / Game Bar",
     ["gameDvrEnabled", "appCaptureEnabled"],
     values => values.every(value => value === 0),
     "optional", "Aufnahmen sind möglicherweise aktiviert. Nur ändern, wenn du Game Bar-Aufnahmen nicht nutzt.",
+  );
+  addLooseCheck(
+    "gaming:1", "Game-DVR-Aufnahmeverlauf",
+    ["gameDvrHistory"],
+    values => values.every(value => value === 0),
+    "optional", "Der historische Game-DVR-Aufnahmeverlauf ist nicht deaktiviert. Nicht ändern, wenn du Xbox-Aufnahmen nutzt.",
   );
   checks.push((() => {
     const value = registryNumber("gpuScheduling");
@@ -204,64 +343,326 @@ function buildSystemScan(inventory) {
     if (value === 2) return { key: "gpu:0", title: "Hardware-GPU-Scheduling", status: "applied", detail: "Der Registry-Wert steht explizit auf aktiviert." };
     return { key: "gpu:0", title: "Hardware-GPU-Scheduling", status: "optional", detail: "Windows verwendet einen anderen oder den Standardwert; die optimale Einstellung hängt von GPU und Treiber ab." };
   })());
-  addCheck(
+  addLooseCheck(
     "input:0", "Mausbeschleunigung",
     ["mouseSpeed", "mouseThreshold1", "mouseThreshold2"],
     values => values.every(value => value === 0),
     "optional", "Mausbeschleunigung ist aktiv. Das Abschalten ist eine persönliche Präferenz, besonders bei kompetitiven Spielen.",
   );
-  addCheck(
-    "registry:0", "Menüverzögerung",
-    ["menuShowDelay"],
-    values => values[0] === 0,
-    "optional", "Die Windows-Menüverzögerung ist nicht auf 0 ms gesetzt; das ist eine reine Komforteinstellung.",
+  addLooseCheck(
+    "input:1", "Tastatur-Wiederholung",
+    ["keyboardSpeed", "keyboardDelay"],
+    values => values[0] === 31 && values[1] === 0,
+    "optional", "Die Tastatur-Wiederholung ist nicht auf die schnellste Stufe gesetzt.",
   );
-  addCheck(
-    "privacy:1", "Werbe-ID",
-    ["advertisingIdEnabled"],
+  addLooseCheck(
+    "input:2", "Mausspur",
+    ["mouseTrails"],
     values => values[0] === 0,
-    "recommended", "Die Windows-Werbe-ID ist nicht deaktiviert. Du kannst sie unter Einstellungen → Datenschutz & Sicherheit ausschalten.",
+    "optional", "Die sichtbare Mausspur ist nicht deaktiviert.",
   );
-  addCheck(
-    "power:1", "Schnellstart",
-    ["hiberbootEnabled"],
-    values => values[0] === 0,
-    "optional", "Windows-Schnellstart ist aktiviert. Das ist nicht grundsätzlich problematisch und bleibt deine Entscheidung.",
-  );
-  addCheck(
-    "privacy:0", "Telemetrie-Richtlinie",
-    ["telemetry"],
-    values => values[0] === 0,
-    "optional", "Es ist keine minimale Telemetrie-Richtlinie erkannt. Die möglichen Werte hängen von deiner Windows-Edition ab.",
-  );
-  addCheck(
-    "privacy:3", "Aktivitätsverlauf",
-    ["activityFeed", "publishUserActivities", "uploadUserActivities"],
+  addLooseCheck(
+    "windows:0", "Windows-Tipps & Vorschläge",
+    ["tipsSoftLanding", "tipsSubscribed338389", "tipsSubscribed310093", "tipsSystemPane"],
     values => values.every(value => value === 0),
-    "optional", "Mindestens ein Aktivitätsverlauf-Wert ist nicht explizit deaktiviert.",
+    "optional", "Windows zeigt weiterhin Tipps und Vorschläge an.",
   );
-  addCheck(
+  addLooseCheck(
     "windows:1", "Websuche im Startmenü",
     ["searchSuggestionsDisabled"],
     values => values[0] === 1,
     "optional", "Windows-Suchvorschläge sind nicht per Richtlinie deaktiviert.",
   );
-  addCheck(
-    "windows:5", "Explorer-Startansicht",
+  addLooseCheck(
+    "windows:2", "Vorgeschlagene Apps",
+    ["appsSilent", "appsPreInstalled", "appsOemPreInstalled"],
+    values => values.every(value => value === 0),
+    "optional", "Windows darf weiterhin vorgeschlagene Apps im Hintergrund installieren.",
+  );
+  addLooseCheck(
+    "windows:3", "Zuletzt verwendete Dokumente",
+    ["startTrackDocs"],
+    values => values[0] === 0,
+    "optional", "Windows verfolgt zuletzt geöffnete Dokumente für Startmenü und Sprunglisten.",
+  );
+  addLooseCheck(
+    "windows:4", "Explorer-Startansicht",
     ["explorerLaunchTo"],
     values => values[0] === 1,
     "optional", "Der Explorer startet nicht explizit mit „Dieser PC“.",
   );
-  const classicMenu = settings.classicContextMenu;
-  checks.push(classicMenu === true
-    ? { key: "windows:2", title: "Klassisches Kontextmenü", status: "applied", detail: "Der bekannte Registry-Schlüssel für das klassische Menü ist vorhanden." }
-    : classicMenu === false
-      ? { key: "windows:2", title: "Klassisches Kontextmenü", status: "optional", detail: "Der Registry-Schlüssel für das klassische Menü ist nicht vorhanden." }
-      : { key: "windows:2", title: "Klassisches Kontextmenü", status: "unknown", detail: "Der Windows-Status konnte nicht gelesen werden." });
-  serviceCheck(
-    "performance:4", "SysMain / Superfetch",
-    ["SysMain"], services => services[0].StartMode === "Disabled",
-    "SysMain läuft mit einem anderen Starttyp. Das Abschalten wird nicht pauschal empfohlen.",
+  addLooseCheck(
+    "windows:5", "Sperrbildschirm-Tipps",
+    ["lockScreenTipsOverlay", "lockScreenTipsSubscribed"],
+    values => values.every(value => value === 0),
+    "optional", "Windows zeigt auf dem Sperrbildschirm weiterhin Tipps und Hinweise an.",
+  );
+  addLooseCheck(
+    "windows:6", "Sperrbildschirm-Spotlight",
+    ["spotlightEnabled"],
+    values => values[0] === 0,
+    "optional", "Windows Spotlight ist auf dem Sperrbildschirm nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "windows:7", "AutoPlay",
+    ["autoplayDisabled"],
+    values => values[0] === 1,
+    "optional", "AutoPlay ist für Wechseldatenträger nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "windows:8", "Startmenü-Empfehlungen",
+    ["startRecommendations"],
+    values => values[0] === 0,
+    "optional", "Das Startmenü kann weiterhin Empfehlungen anzeigen.",
+  );
+  addLooseCheck(
+    "windows:9", "Such-Highlights",
+    ["searchHighlights"],
+    values => values[0] === 0,
+    "optional", "Die Windows-Suche kann weiterhin Such-Highlights anzeigen.",
+  );
+  addLooseCheck(
+    "gaming:3", "Game Bar-Starttipps",
+    ["gameBarTips"],
+    values => values[0] === 0,
+    "optional", "Die Xbox Game Bar kann weiterhin Starttipps anzeigen.",
+  );
+  addLooseCheck(
+    "performance:0", "Fensteranimationen",
+    ["animateMinimize"],
+    values => values[0] === 0,
+    "optional", "Fenster werden weiterhin mit Minimieren- und Maximieren-Animation dargestellt.",
+  );
+  addLooseCheck(
+    "performance:1", "Transparenzeffekte",
+    ["enableTransparency"],
+    values => values[0] === 0,
+    "optional", "Transparenzeffekte sind nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "performance:2", "Startverzögerung von Autostart-Apps",
+    ["startupDelay", "waitForIdle"],
+    values => values.every(value => value === 0),
+    "optional", "Windows verzögert den Start von Autostart-Programmen weiterhin.",
+  );
+  addLooseCheck(
+    "performance:3", "Hintergrund-Apps",
+    ["backgroundAppsDisabled"],
+    values => values[0] === 1,
+    "optional", "Hintergrund-Apps sind nicht global deaktiviert.",
+  );
+  addLooseCheck(
+    "performance:4", "Taskleisten-Animationen",
+    ["taskbarAnimations"],
+    values => values[0] === 0,
+    "optional", "Taskleisten-Animationen sind nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "input:3", "Mausgeschwindigkeit",
+    ["mouseSensitivity"],
+    values => values[0] === 10,
+    "optional", "Die Mausgeschwindigkeit steht nicht auf dem Standardwert 10 von 20.",
+  );
+  addLooseCheck(
+    "input:4", "Mausrad-Scrollweite",
+    ["wheelScrollLines"],
+    values => values[0] === 5,
+    "optional", "Das Mausrad scrollt nicht auf 5 Zeilen pro Raste.",
+  );
+  addLooseCheck(
+    "privacy:0", "Werbe-ID",
+    ["advertisingIdEnabled"],
+    values => values[0] === 0,
+    "recommended", "Die Windows-Werbe-ID ist nicht deaktiviert. Du kannst sie unter Einstellungen → Datenschutz & Sicherheit ausschalten.",
+  );
+  addTextCheck(
+    "privacy:1", "Standortzugriff für Apps",
+    ["locationAccess"], "deny",
+    "Der Standortzugriff für Apps ist auf „Verweigern“ gesetzt.",
+    "Der Standortzugriff für Apps ist nicht auf „Verweigern“ gesetzt.",
+  );
+  addLooseCheck(
+    "privacy:2", "Windows-Feedbackanfragen",
+    ["feedbackCount"],
+    values => values[0] === 0,
+    "optional", "Windows kann weiterhin regelmäßig nach Feedback fragen.",
+  );
+  addLooseCheck(
+    "privacy:3", "Maßgeschneiderte Erlebnisse",
+    ["tailoredExperiences", "tailoredPolicy"],
+    values => values[0] === 0 && values[1] === 1,
+    "optional", "Windows kann Diagnosedaten weiterhin für personalisierte Tipps und Empfehlungen nutzen.",
+  );
+  addLooseCheck(
+    "privacy:4", "App-Startverfolgung",
+    ["startTrackProgs"],
+    values => values[0] === 0,
+    "optional", "Windows verfolgt weiterhin gestartete Apps für Startmenü und Suche.",
+  );
+  addLooseCheck(
+    "privacy:5", "Zwischenablage-Verlauf",
+    ["clipboardHistory"],
+    values => values[0] === 0,
+    "optional", "Der Zwischenablage-Verlauf ist nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "privacy:6", "Windows-Fehlerberichte",
+    ["errorReportingDisabled"],
+    values => values[0] === 1,
+    "optional", "Windows-Fehlerberichte sind nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "privacy:7", "Online-Spracherkennung",
+    ["onlineSpeechAccepted"],
+    values => values[0] === 0,
+    "optional", "Die Online-Spracherkennung ist nicht deaktiviert.",
+  );
+  addLooseCheck(
+    "privacy:8", "Eingabe- und Handschrift-Sammlung",
+    ["inputTextRestricted", "inputInkRestricted", "inputHarvestContacts", "inputInkingValue", "personalizationAccepted"],
+    values => values[0] === 1 && values[1] === 1 && values[2] === 0 && values[3] === 0 && values[4] === 0,
+    "optional", "Windows kann weiterhin Tipp-, Handschrift- und Kontaktdaten für die Personalisierung sammeln.",
+  );
+  addTextCheck(
+    "privacy:9", "Kamera-Zugriff für Apps",
+    ["webcamAccess", "webcamNonPackaged"], "deny",
+    "Der Kamera-Zugriff ist für Apps und Desktop-Programme verweigert.",
+    "Der Kamera-Zugriff ist nicht für alle Apps verweigert.",
+  );
+  addTextCheck(
+    "privacy:10", "Mikrofon-Zugriff für Apps",
+    ["microphoneAccess", "microphoneNonPackaged"], "deny",
+    "Der Mikrofon-Zugriff ist für Apps und Desktop-Programme verweigert.",
+    "Der Mikrofon-Zugriff ist nicht für alle Apps verweigert.",
+  );
+  addLooseCheck(
+    "power:0", "Bildschirmschoner",
+    ["screenSaveActive"],
+    values => values[0] === 0,
+    "optional", "Der Bildschirmschoner ist für dieses Benutzerkonto aktiviert.",
+  );
+  addLooseCheck(
+    "power:1", "Bildschirmschoner-Sperre",
+    ["screenSaveIsSecure"],
+    values => values[0] === 0,
+    "optional", "Nach dem Bildschirmschoner ist die Windows-Anmeldung weiterhin als Sperre aktiviert.",
+  );
+  addLooseCheck(
+    "power:2", "Bildschirmschoner-Wartezeit",
+    ["screenSaveTimeOut"],
+    values => values[0] === 600,
+    "optional", "Der Bildschirmschoner wartet nicht auf 10 Minuten.",
+  );
+  addLooseCheck(
+    "power:3", "Bildschirm-Abschaltzeit",
+    ["displayOff"],
+    values => values[0]?.ac === 600 && values[0]?.dc === 600,
+    "optional", "Der Bildschirm wird nicht nach 10 Minuten für Netz- und Batteriebetrieb abgeschaltet.",
+  );
+  addLooseCheck(
+    "power:4", "Ruhezustand",
+    ["sleepAfter"],
+    values => values[0]?.ac === 1800 && values[0]?.dc === 1800,
+    "optional", "Der PC wird nicht nach 30 Minuten Inaktivität in den Energiesparmodus versetzt.",
+  );
+  addLooseCheck(
+    "power:5", "Festplatten-Ruhezeit",
+    ["diskOff"],
+    values => values[0]?.ac === 1800 && values[0]?.dc === 1800,
+    "optional", "Interne Festplatten nutzen nicht die eingestellte Ruhezeit von 30 Minuten.",
+  );
+  addLooseCheck(
+    "power:6", "USB-Energiesparen",
+    ["usbSuspend"],
+    values => values[0]?.ac === 0 && values[0]?.dc === 0,
+    "optional", "Windows darf angeschlossene USB-Geräte weiterhin ausschalten.",
+  );
+  addLooseCheck("power:7", "Bildschirm-Abschaltzeit kurz", ["displayOffShort"], values => values[0]?.ac === 300 && values[0]?.dc === 300, "optional", "Der Bildschirm wird nicht nach 5 Minuten abgeschaltet.");
+  addLooseCheck("power:8", "Bildschirm nie abschalten", ["displayOffNever"], values => values[0]?.ac === 0 && values[0]?.dc === 0, "optional", "Der Bildschirm wird weiterhin automatisch abgeschaltet.");
+  addLooseCheck("power:9", "Ruhezustand kurz", ["sleepAfterShort"], values => values[0]?.ac === 900 && values[0]?.dc === 900, "optional", "Der Ruhezustand startet nicht nach 15 Minuten.");
+  addLooseCheck("power:10", "Ruhezustand nie", ["sleepNever"], values => values[0]?.ac === 0 && values[0]?.dc === 0, "optional", "Der Ruhezustand kann weiterhin automatisch starten.");
+  addLooseCheck("power:11", "Festplatten-Ruhezeit kurz", ["diskOffShort"], values => values[0]?.ac === 600 && values[0]?.dc === 600, "optional", "Festplatten werden nicht nach 10 Minuten in die Ruhephase versetzt.");
+  addLooseCheck("power:12", "Festplatten nie ausschalten", ["diskNever"], values => values[0]?.ac === 0 && values[0]?.dc === 0, "optional", "Festplatten können weiterhin automatisch ruhen.");
+  addLooseCheck("power:13", "Weckzeitgeber", ["wakeTimers"], values => values[0]?.ac === 0 && values[0]?.dc === 0, "optional", "Geplante Aufgaben können den PC weiterhin aufwecken.");
+  addLooseCheck("power:14", "PCIe-ASPMPower-saving", ["pcieAspm"], values => values[0]?.ac === 0 && values[0]?.dc === 0, "optional", "PCIe-Energiesparen bleibt aktiviert.");
+  addLooseCheck("power:15", "Ruhemodus", ["hibernateEnabled"], values => values[0] === 0, "optional", "Der Windows-Ruhemodus und Schnellstart sind weiterhin aktiviert.");
+  addLooseCheck(
+    "registry:0", "Menüverzögerung",
+    ["menuShowDelay"],
+    values => values[0] === 0,
+    "optional", "Die Windows-Menüverzögerung ist nicht auf 0 ms gesetzt; das ist eine reine Komforteinstellung.",
+  );
+  addLooseCheck(
+    "registry:1", "Dateinamenerweiterungen",
+    ["explorerHideFileExt"],
+    values => values[0] === 0,
+    "optional", "Dateinamenerweiterungen werden im Explorer ausgeblendet.",
+  );
+  addLooseCheck(
+    "registry:2", "Versteckte Dateien",
+    ["explorerHiddenFiles"],
+    values => values[0] === 1,
+    "optional", "Versteckte Dateien werden im Explorer ausgeblendet.",
+  );
+  addLooseCheck(
+    "registry:3", "Vollständiger Explorer-Pfad",
+    ["explorerFullPath"],
+    values => values[0] === 1,
+    "optional", "Der vollständige Ordnerpfad wird nicht in der Explorer-Titelleiste angezeigt.",
+  );
+  addLooseCheck(
+    "registry:4", "Zuletzt verwendete Dateien im Schnellzugriff",
+    ["explorerShowRecent", "explorerShowFrequent"],
+    values => values.every(value => value === 0),
+    "optional", "Zuletzt oder häufig verwendete Dateien werden im Explorer-Schnellzugriff angezeigt.",
+  );
+  addLooseCheck(
+    "registry:5", "Suchfeld in der Taskleiste",
+    ["searchboxTaskbarMode"],
+    values => values[0] === 0,
+    "optional", "Das Suchfeld ist in der Taskleiste sichtbar.",
+  );
+  addLooseCheck(
+    "registry:6", "Taskleiste linksbündig",
+    ["taskbarAl"],
+    values => values[0] === 0,
+    "optional", "Die Taskleiste ist nicht linksbündig ausgerichtet.",
+  );
+  addLooseCheck(
+    "registry:7", "Widgets-Schaltfläche",
+    ["taskbarDa"],
+    values => values[0] === 0,
+    "optional", "Die Widgets-Schaltfläche ist nicht ausgeblendet.",
+  );
+  addLooseCheck(
+    "registry:8", "Aufgabenansicht-Schaltfläche",
+    ["showTaskViewButton"],
+    values => values[0] === 0,
+    "optional", "Die Aufgabenansicht-Schaltfläche ist nicht ausgeblendet.",
+  );
+  addLooseCheck(
+    "registry:9", "Sekunden in der Taskleisten-Uhr",
+    ["showSecondsInSystemClock"],
+    values => values[0] === 1,
+    "optional", "Die Taskleisten-Uhr zeigt keine Sekunden an.",
+  );
+  addLooseCheck(
+    "registry:10", "Kompakte Explorer-Ansicht",
+    ["useCompactMode"],
+    values => values[0] === 1,
+    "optional", "Die kompakte Ordneransicht ist nicht aktiviert.",
+  );
+  addLooseCheck(
+    "registry:11", "Desktop-Symbole",
+    ["hideIcons"],
+    values => values[0] === 1,
+    "optional", "Desktop-Symbole sind nicht ausgeblendet.",
+  );
+  addLooseCheck(
+    "registry:12", "Synchronisierungs-Hinweise",
+    ["syncProviderNotifications"],
+    values => values[0] === 0,
+    "optional", "Synchronisierungs-Hinweise im Explorer sind nicht ausgeblendet.",
   );
   serviceCheck(
     "services:0", "Windows Search Indexer",
@@ -584,6 +985,38 @@ function socialServiceForEvent(event) {
   return socialService;
 }
 
+function tweakServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Tweak-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!tweakService) throw new Error("Der Tweak-Dienst ist noch nicht bereit.");
+  return tweakService;
+}
+
+function maintenanceServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Bereinigungsaufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!maintenanceService) throw new Error("Der Bereinigungsdienst ist noch nicht bereit.");
+  return maintenanceService;
+}
+
+function networkServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Netzwerkaufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!networkService) throw new Error("Der Netzwerkdienst ist noch nicht bereit.");
+  return networkService;
+}
+
+function driverServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Treiberaufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!driverService) throw new Error("Der Treiberdienst ist noch nicht bereit.");
+  return driverService;
+}
+
 function gameModeForEvent(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
     throw new Error("Game-Mode-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
@@ -899,7 +1332,7 @@ async function connectDiscord(sender) {
     if (exchangeError) throw exchangeError;
     if (!sessionData?.user) throw new Error("Supabase hat keine angemeldete Discord-Sitzung zurückgegeben.");
     const discordId = await requireGhostCoreAccess(client, sessionData.user);
-    return await syncProfile(client, sessionData.user, discordId);
+    return await syncProfile(client, sessionData.user, discordId, sessionData.session?.provider_token);
   } finally {
     if (server.listening) await new Promise(resolve => server.close(resolve));
     pendingAuthorizations.delete(sender.id);
@@ -918,6 +1351,25 @@ function normalizeDiscordUsername(value) {
     throw new Error("Dein eindeutiger Discord-Benutzername konnte nicht gelesen werden. Bitte melde dich erneut mit Discord an.");
   }
   return username;
+}
+
+async function fetchDiscordProfile(providerToken) {
+  if (typeof providerToken !== "string" || !providerToken) return null;
+  try {
+    const response = await fetch("https://discord.com/api/users/@me", {
+      headers: { Authorization: `Bearer ${providerToken}` },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!response.ok) return null;
+    const profile = await response.json();
+    return profile && typeof profile.id === "string" ? profile : null;
+  } catch {
+    return null;
+  }
+}
+
+function fallbackGhostCoreUsername(discordId) {
+  return `gc_${BigInt(discordId).toString(36)}`;
 }
 
 async function rejectSession(client, message) {
@@ -946,16 +1398,22 @@ async function requireGhostCoreAccess(client, user) {
   return discordId;
 }
 
-async function syncProfile(client, user, discordId) {
+async function syncProfile(client, user, discordId, providerToken = null) {
   const identity = getDiscordIdentity(user);
   const info = {
     ...(user.user_metadata && typeof user.user_metadata === "object" ? user.user_metadata : {}),
     ...(identity?.identity_data && typeof identity.identity_data === "object" ? identity.identity_data : {}),
   };
-  const username = normalizeDiscordUsername(info.user_name || info.username);
-  const displayNameValue = info.full_name || info.global_name || info.name || username;
+  const discordProfile = await fetchDiscordProfile(providerToken);
+  const usernameValue = info.user_name || info.username || info.preferred_username || discordProfile?.username;
+  const username = usernameValue
+    ? normalizeDiscordUsername(usernameValue)
+    : fallbackGhostCoreUsername(discordId);
+  const displayNameValue = info.full_name || info.global_name || info.name || discordProfile?.global_name || discordProfile?.username || username;
   const displayName = (typeof displayNameValue === "string" ? displayNameValue : username).trim().slice(0, 48) || username;
-  const avatarUrl = info.avatar_url || info.picture || null;
+  const avatarUrl = info.avatar_url || info.picture || (discordProfile?.avatar
+    ? `https://cdn.discordapp.com/avatars/${discordId}/${discordProfile.avatar}.png?size=128`
+    : null);
   const profileValues = {
     id: user.id, username, ghostcore_username: username, display_name: displayName, avatar_url: avatarUrl,
     updated_at: new Date().toISOString(),
@@ -1042,6 +1500,12 @@ ipcMain.handle("gamemode:set-auto", (event, enabled) => gameModeForEvent(event).
 ipcMain.handle("gamemode:add-game", (event, gameId, profile) => gameModeForEvent(event).addSelectedGame(gameId, profile));
 ipcMain.handle("gamemode:remove-game", (event, gameId) => gameModeForEvent(event).removeSelectedGame(gameId));
 ipcMain.handle("gamemode:set-game-profile", (event, gameId, profile) => gameModeForEvent(event).setSelectedGameProfile(gameId, profile));
+ipcMain.handle("gamemode:set-game-auto", (event, gameId, enabled) => gameModeForEvent(event).setSelectedGameAutoDetect(gameId, enabled));
+ipcMain.handle("gamemode:release-ram", event => gameModeForEvent(event).releaseRam());
+ipcMain.handle("gamemode:confirm-game", (event, exePath, name) => gameModeForEvent(event).confirmGame(exePath, name));
+ipcMain.handle("gamemode:pick-game-exe", event => gameModeForEvent(event).pickGameExe());
+ipcMain.handle("gamemode:ignore-process", (event, exePath, name) => gameModeForEvent(event).ignoreProcess(exePath, name));
+ipcMain.handle("gamemode:clear-ignored", event => gameModeForEvent(event).clearIgnored());
 ipcMain.handle("gamemode:request-elevation", event => gameModeForEvent(event).requestElevation());
 ipcMain.handle("social:start", async event => {
   await currentProfile();
@@ -1054,6 +1518,8 @@ ipcMain.handle("social:update-profile", (event, username, displayName) =>
   socialServiceForEvent(event).updateProfile(username, displayName));
 ipcMain.handle("social:update-privacy", (event, settings) =>
   socialServiceForEvent(event).updatePrivacy(settings));
+ipcMain.handle("social:update-presence-status", (event, status) =>
+  socialServiceForEvent(event).updatePresenceStatus(status));
 ipcMain.handle("social:search-users", (event, query) =>
   socialServiceForEvent(event).searchUsers(query));
 ipcMain.handle("social:list-connections", event => socialServiceForEvent(event).listConnections());
@@ -1061,6 +1527,8 @@ ipcMain.handle("social:send-friend-request", (event, username) =>
   socialServiceForEvent(event).sendFriendRequest(username));
 ipcMain.handle("social:respond-friend-request", (event, requestId, accept) =>
   socialServiceForEvent(event).respondFriendRequest(requestId, accept));
+ipcMain.handle("social:cancel-friend-request", (event, requestId) =>
+  socialServiceForEvent(event).cancelFriendRequest(requestId));
 ipcMain.handle("social:remove-friend", (event, username) =>
   socialServiceForEvent(event).removeFriend(username));
 ipcMain.handle("social:block-user", (event, username) =>
@@ -1079,9 +1547,45 @@ ipcMain.handle("social:list-messages", (event, conversationId) =>
   socialServiceForEvent(event).listMessages(conversationId));
 ipcMain.handle("social:send-message", (event, conversationId, body) =>
   socialServiceForEvent(event).sendMessage(conversationId, body));
+ipcMain.handle("social:send-image", async (event, conversationId) => {
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const selection = await dialog.showOpenDialog(parent, {
+    title: "Bild für den Chat auswählen",
+    properties: ["openFile"],
+    filters: [{ name: "Bilder", extensions: ["png", "jpg", "jpeg", "gif", "webp"] }],
+  });
+  if (selection.canceled) return null;
+  return socialServiceForEvent(event).sendImage(conversationId, selection.filePaths[0]);
+});
+ipcMain.handle("social:current-game", event => socialServiceForEvent(event).getCurrentGame());
+ipcMain.handle("social:invite-game", (event, username) =>
+  socialServiceForEvent(event).inviteToGame(username));
 ipcMain.handle("social:toggle-reaction", (event, messageId, conversationId, emoji) =>
   socialServiceForEvent(event).toggleReaction(messageId, conversationId, emoji));
 ipcMain.handle("social:list-presence", event => socialServiceForEvent(event).listFriendPresence());
+ipcMain.handle("tweaks:list", event => tweakServiceForEvent(event).list());
+ipcMain.handle("tweaks:apply", (event, ids) => tweakServiceForEvent(event).apply(ids));
+ipcMain.handle("tweaks:restore", (event, ids) => tweakServiceForEvent(event).restore(ids));
+ipcMain.handle("tweaks:snapshots:list", event => tweakServiceForEvent(event).listSnapshots());
+ipcMain.handle("tweaks:snapshots:create", event => tweakServiceForEvent(event).createSnapshot());
+ipcMain.handle("tweaks:snapshots:restore", (event, id) => tweakServiceForEvent(event).restoreSnapshot(id));
+ipcMain.handle("tweaks:snapshots:delete", (event, id) => tweakServiceForEvent(event).deleteSnapshot(id));
+ipcMain.handle("drivers:scan", event => driverServiceForEvent(event).scan());
+ipcMain.handle("drivers:download", (event, scanId, updateIds) =>
+  driverServiceForEvent(event).download(scanId, updateIds));
+ipcMain.handle("cleanup:scan", event => maintenanceServiceForEvent(event).scanCleanup());
+ipcMain.handle("cleanup:delete", (event, scanId, categoryIds) =>
+  maintenanceServiceForEvent(event).deleteCleanupFiles(scanId, categoryIds));
+ipcMain.handle("network:scan", event => networkServiceForEvent(event).scan());
+ipcMain.handle("network:tests", event => networkServiceForEvent(event).runTests());
+ipcMain.handle("network:probe", event => networkServiceForEvent(event).probe());
+ipcMain.handle("network:flush-dns-cache", event => networkServiceForEvent(event).flushDnsCache());
+ipcMain.handle("network:history", event => networkServiceForEvent(event).getHistory());
+ipcMain.handle("network:dns-presets", event => networkServiceForEvent(event).getDnsPresets());
+ipcMain.handle("network:change-state", event => networkServiceForEvent(event).getChangeState());
+ipcMain.handle("network:apply-change", (event, input) => networkServiceForEvent(event).applyChange(input));
+ipcMain.handle("network:confirm-change", (event, changeId) => networkServiceForEvent(event).confirmChange(changeId));
+ipcMain.handle("network:restore-change", (event, changeId) => networkServiceForEvent(event).restoreChange(changeId));
 ipcMain.handle("updater:get-state", () => updaterState);
 ipcMain.on("updater:retry", () => {
   updaterState = { status: "checking", version: "", releaseNotes: "Release Notes werden geprüft.", progress: 0, error: "" };
@@ -1109,9 +1613,15 @@ ipcMain.on("win:toggle-maximize", event => {
 ipcMain.on("win:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
 
 app.whenReady().then(() => {
+  app.setAppUserModelId("com.ghostcore.app");
   gameLibrary = createGameLibrary({ app, dialog, shell, nativeImage });
+  tweakService = createTweakService({ app });
+  maintenanceService = createMaintenanceService({ app });
+  networkService = createNetworkService({ app });
+  driverService = createDriverService();
   gameModeService = createGameModeService({
     app,
+    dialog,
     getWindow: () => mainWindow,
     getGameLibrary: requireGameLibrary,
   });
@@ -1132,6 +1642,14 @@ app.on("before-quit", event => {
     gameModeShutdownCompleted = true;
     gameModeService.shutdown()
       .catch(error => console.error("Ghost Core: Game-Mode-Rollback beim Beenden fehlgeschlagen:", error.message))
+      .finally(() => app.quit());
+    return;
+  }
+  if (networkService && !networkShutdownCompleted) {
+    event.preventDefault();
+    networkShutdownCompleted = true;
+    networkService.shutdown()
+      .catch(error => console.error("Ghost Core: Netzwerk-Rollback beim Beenden fehlgeschlagen:", error.message))
       .finally(() => app.quit());
   }
 });

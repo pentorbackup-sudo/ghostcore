@@ -4,9 +4,14 @@ const [owner, repo] = repository.split("/");
 module.exports = {
   appId: "com.ghostcore.app",
   productName: "Ghost Core",
-  files: ["main.js", "game-library.js", "game-mode-service.js", "social-service.js", "preload.js", "supabase-config.json", "app/**/*"],
+  files: ["main.js", "game-library.js", "game-mode-service.js", "tweak-service.js", "tweak-catalog.js", "driver-service.js", "maintenance-service.js", "network-service.js", "social-service.js", "preload.js", "supabase-config.json", "app/**/*"],
   win: { target: ["portable", "nsis"], icon: "build/icon.ico" },
   nsis: {
+    oneClick: false,
+    allowToChangeInstallationDirectory: true,
+    createDesktopShortcut: false,
+    createStartMenuShortcut: true,
+    include: "build/installer.nsh",
     artifactName: "Ghost-Core-Setup-${version}.${ext}",
     installerIcon: "build/icon.ico",
     uninstallerIcon: "build/icon.ico",

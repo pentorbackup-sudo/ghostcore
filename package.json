@@ -1,11 +1,12 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.2.7",
+  "version": "4.2.8",
   "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node --test *.test.js",
     "build": "electron-builder --config electron-builder.config.cjs --win portable nsis",
     "release": "electron-builder --config electron-builder.config.cjs --win nsis --publish always"
   },
@@ -16,6 +17,11 @@
       "main.js",
       "game-library.js",
       "game-mode-service.js",
+      "tweak-service.js",
+      "tweak-catalog.js",
+      "driver-service.js",
+      "maintenance-service.js",
+      "network-service.js",
       "social-service.js",
       "preload.js",
       "supabase-config.json",
@@ -29,6 +35,11 @@
       ]
     },
     "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": false,
+      "createStartMenuShortcut": true,
+      "include": "build/installer.nsh",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico"

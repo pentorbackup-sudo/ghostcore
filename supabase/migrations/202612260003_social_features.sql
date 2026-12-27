@@ -765,9 +765,9 @@ begin
   end if;
   return query
   select conversation.id,
-         profile.ghostcore_username,
-         coalesce(profile.display_name, profile.ghostcore_username),
-         profile.avatar_url,
+         peer.ghostcore_username,
+         coalesce(peer.display_name, peer.ghostcore_username),
+         peer.avatar_url,
          latest.body,
          latest.created_at,
          (select count(*) from public.ghostcore_messages as unread

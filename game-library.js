@@ -233,6 +233,7 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
   const activeGames = new Map();
   const approvedGamePaths = new Set();
   const approvedArtworkPaths = new Set();
+  const runningGameExecutableCache = new Map();
   let store = { version: 1, manualGames: [], settingsById: {}, registrySnapshots: {}, recentlyPlayed: [], detailsById: {}, hiddenGameIds: [] };
 
   function loadStore() {
@@ -1464,6 +1465,82 @@ Get-CimInstance Win32_Process | Where-Object {
       : path.resolve(candidates[0].path);
   }
 
+  async function findRunningExecutablesInInstall(games) {
+    if (process.platform !== "win32") return new Map();
+    const candidates = games.filter(game =>
+      typeof game?.installPath === "string" &&
+      path.isAbsolute(game.installPath) &&
+      !isWindowsAppsPath(game.installPath) &&
+      !isUnderPath(game.installPath, process.env.WINDIR || "C:\\Windows")
+    );
+    if (!candidates.length) return new Map();
+
+    const result = await getPowerShellJson(String.raw`
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+$byRoot = @{}
+foreach ($game in @($data.games)) {
+  $root = [IO.Path]::GetFullPath([string]$game.installPath).TrimEnd('\')
+  $key = $root.ToLowerInvariant()
+  if (-not $byRoot.ContainsKey($key)) {
+    $byRoot[$key] = @{ path = $root; games = @($game) }
+  } else {
+    $byRoot[$key].games += $game
+  }
+}
+$windowPids = @{}
+foreach ($window in @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 })) {
+  $windowPids[[int]$window.Id] = $true
+}
+$found = @{}
+foreach ($process in @(Get-CimInstance -ClassName Win32_Process)) {
+  if ($process.ProcessId -le 4 -or -not $windowPids.ContainsKey([int]$process.ProcessId) -or
+      -not $process.ExecutablePath) { continue }
+  $actual = [IO.Path]::GetFullPath([string]$process.ExecutablePath)
+  $rootMatch = $null
+  foreach ($entry in @($byRoot.Values | Sort-Object { $_.path.Length } -Descending)) {
+    if ($actual.StartsWith($entry.path.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+      $rootMatch = $entry
+      break
+    }
+  }
+  if (-not $rootMatch) { continue }
+  $name = [IO.Path]::GetFileNameWithoutExtension($actual)
+  if ($name -match '(?i)^(unins|uninstall|setup|install|crashreporter|crashhandler|unitycrashhandler|easyanticheat|beservice)') { continue }
+  $normalized = $name.ToLowerInvariant() -replace '[^a-z0-9]', ''
+  $gameMatch = $null
+  if ($rootMatch.games.Count -eq 1) {
+    $gameMatch = $rootMatch.games[0]
+  } else {
+    $rank = 0
+    foreach ($game in $rootMatch.games) {
+      $expected = ([string]$game.name).ToLowerInvariant() -replace '[^a-z0-9]', ''
+      $candidateRank = if ($normalized -eq $expected) { 2 } elseif ($normalized.StartsWith($expected)) { 1 } else { 0 }
+      if ($candidateRank -gt $rank) {
+        $rank = $candidateRank
+        $gameMatch = $game
+      } elseif ($candidateRank -eq $rank) {
+        $gameMatch = $null
+      }
+    }
+    if ($rank -eq 0) { $gameMatch = $null }
+  }
+  if ($gameMatch -and -not $found.ContainsKey([string]$gameMatch.id)) {
+    $found[[string]$gameMatch.id] = [ordered]@{ id = [string]$gameMatch.id; exePath = $actual }
+  }
+}
+@{ matches = @($found.Values) } | ConvertTo-Json -Compress -Depth 4
+`, { games: candidates.map(({ id, name, installPath }) => ({ id, name, installPath })) }, 15000);
+
+    const matches = Array.isArray(result?.matches) ? result.matches : result?.matches ? [result.matches] : [];
+    return new Map(matches
+      .filter(match => typeof match.id === "string" && typeof match.exePath === "string")
+      .map(match => [match.id, path.resolve(match.exePath)])
+      .filter(([, exePath]) => isSafeExecutable(exePath) &&
+        !isLauncherExecutable(exePath) && fs.existsSync(exePath)));
+  }
+
   async function getGameModeTargets(gameIds) {
     if (!Array.isArray(gameIds) || gameIds.length > 100 ||
         gameIds.some(gameId => typeof gameId !== "string")) {
@@ -1508,6 +1585,9 @@ Get-CimInstance Win32_Process | Where-Object {
       }
     }
 
+    const runningExecutables = await findRunningExecutablesInInstall(ids
+      .map(id => gamesById.get(id))
+      .filter(game => game && !game.exePath));
     const targets = [];
     for (const id of ids) {
       const game = gamesById.get(id);
@@ -1516,7 +1596,7 @@ Get-CimInstance Win32_Process | Where-Object {
         ? path.resolve(game.exePath)
         : null;
       if (!executablePath && game.installPath) {
-        executablePath = await findGameExecutableInInstall(game);
+        executablePath = runningExecutables.get(id) || await findGameExecutableInInstall(game);
       }
       if (!executablePath) continue;
       const realPath = fs.realpathSync(executablePath);
@@ -1528,15 +1608,27 @@ Get-CimInstance Win32_Process | Where-Object {
   async function getRunningGame() {
     if (process.platform !== "win32") return null;
     const games = await list();
-    const candidates = games
-      .filter(game => game.status === "installed")
-      .map(game => ({
-        id: game.id,
-        name: game.name,
-        exePath: game.exePath && isSafeExecutable(game.exePath) ? path.resolve(game.exePath) : "",
-      }))
-      .filter(game => game.exePath)
-      .slice(0, 300);
+    const installedGames = games.filter(game => game.status === "installed");
+    const candidates = [];
+    for (const game of installedGames) {
+      let exePath = game.exePath && isSafeExecutable(game.exePath) ? path.resolve(game.exePath) : "";
+      if (!exePath && game.installPath) {
+        const cached = runningGameExecutableCache.get(game.id);
+        if (cached?.installPath === game.installPath && cached.exePath && fs.existsSync(cached.exePath)) {
+          exePath = cached.exePath;
+        } else {
+          exePath = await findGameExecutableInInstall(game) || "";
+          if (exePath) runningGameExecutableCache.set(game.id, { installPath: game.installPath, exePath });
+        }
+      }
+      const installPath = game.installPath && path.isAbsolute(game.installPath) &&
+        !isWindowsAppsPath(game.installPath) &&
+        !isUnderPath(game.installPath, process.env.WINDIR || "C:\\Windows")
+        ? path.resolve(game.installPath)
+        : "";
+      if (exePath || installPath) candidates.push({ id: game.id, name: game.name, exePath, installPath });
+      if (candidates.length >= 300) break;
+    }
     if (!candidates.length) return null;
 
     const script = String.raw`
@@ -1544,13 +1636,51 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
 $byPath = @{}
+$byName = @{}
+$byInstallPath = @{}
+$windowPids = @{}
+$ignoredProcessNames = @('unins','uninstall','setup','install','crashreporter','crashhandler','unitycrashhandler','easyanticheat','beservice')
+foreach ($window in @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 })) {
+  $windowPids[[int]$window.Id] = $true
+}
 foreach ($game in @($data.games)) {
-  if ($game.exePath) { $byPath[[IO.Path]::GetFullPath([string]$game.exePath).ToLowerInvariant()] = $game }
+  if ($game.exePath) {
+    $byPath[[IO.Path]::GetFullPath([string]$game.exePath).ToLowerInvariant()] = $game
+    $byName[[IO.Path]::GetFileName([string]$game.exePath).ToLowerInvariant()] = $game
+  }
+  if ($game.installPath) {
+    $root = [IO.Path]::GetFullPath([string]$game.installPath).TrimEnd('\')
+    if (-not $byInstallPath.ContainsKey($root.ToLowerInvariant())) {
+      $byInstallPath[$root.ToLowerInvariant()] = $game
+    }
+  }
 }
 $match = $null
-foreach ($process in @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.ExecutablePath })) {
-  $actual = [IO.Path]::GetFullPath([string]$process.ExecutablePath)
-  $match = $byPath[$actual.ToLowerInvariant()]
+foreach ($process in @(Get-CimInstance -ClassName Win32_Process)) {
+  if ($process.ExecutablePath) {
+    $actual = [IO.Path]::GetFullPath([string]$process.ExecutablePath)
+    $match = $byPath[$actual.ToLowerInvariant()]
+    if (-not $match) {
+      $processName = [IO.Path]::GetFileNameWithoutExtension([string]$process.Name).ToLowerInvariant()
+      $ignored = $false
+      foreach ($prefix in $ignoredProcessNames) {
+        if ($processName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+          $ignored = $true
+          break
+        }
+      }
+      if (-not $ignored -and $windowPids.ContainsKey([int]$process.ProcessId)) {
+        foreach ($root in @($byInstallPath.Keys | Sort-Object Length -Descending)) {
+          if ($actual.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            $match = $byInstallPath[$root]
+            break
+          }
+        }
+      }
+    }
+  } elseif ($process.Name) {
+    $match = $byName[[string]$process.Name.ToLowerInvariant()]
+  }
   if ($match) { break }
 }
 if ($match) {
