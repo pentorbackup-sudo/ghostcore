@@ -343,6 +343,22 @@
   .page-head h2{font-size:28px;font-weight:600;letter-spacing:-.02em}
   .page-head p{color:var(--muted);font-size:14px;margin-top:6px;max-width:560px;line-height:1.6}
   .head-actions{display:flex;gap:10px}
+  .management-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px}
+  .management-card{padding:18px;min-width:0}
+  .management-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .management-card-head h3{font-size:15px;font-weight:600}
+  .management-card-head p,.management-description{color:var(--muted);font-size:12px;line-height:1.55;margin-top:5px}
+  .management-badge{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border:1px solid var(--line);border-radius:99px;color:var(--muted);font-size:10px;white-space:nowrap}
+  .management-badge.warning{border-color:rgba(245,158,11,.32);color:#fbbf24}
+  .management-badge.success{border-color:rgba(34,197,94,.3);color:#4ade80}
+  .management-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:15px}
+  .management-controls select{min-width:145px;max-width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:inherit}
+  .management-details{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+  .management-warning{padding:13px 15px;margin-bottom:14px;border:1px solid rgba(245,158,11,.3);border-radius:12px;background:rgba(245,158,11,.06);color:var(--muted);font-size:12px;line-height:1.6}
+  .management-error{padding:14px;border:1px solid rgba(239,68,68,.32);border-radius:12px;color:#fca5a5;background:rgba(239,68,68,.06);font-size:12px;line-height:1.55}
+  .management-empty{padding:28px;text-align:center;color:var(--muted);font-size:13px;line-height:1.6}
+  .management-command{display:block;max-height:4.5em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text);font-family:var(--mono);font-size:10px}
+  .management-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;color:var(--muted);font-size:11px}
 
   .card{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius)}
   .card-title{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:14px}
@@ -1600,6 +1616,11 @@ const socialState = {
 const tweakUI = { catalog:[], selected:new Set(), busy:false, error:"" };
 const tweakOverviewState = { openPreset:"", openScan:false };
 const tweakPresetDialog = { open:false, type:"", id:"", selected:new Set(), busy:false };
+const windowsManagementState = {
+  services:{status:"idle",data:null,error:"",busy:false},
+  startup:{status:"idle",data:null,error:"",busy:false},
+  debloat:{status:"idle",data:null,error:"",busy:false},
+};
 const appDialogState = { open:false, mode:"", title:"", message:"", detail:"", icon:"info", danger:false, resolve:null };
 const DEMO_USERNAME="ghostcore_demo";
 const DEMO_CONVERSATION_ID="ghostcore-local-demo";
@@ -1645,10 +1666,10 @@ const NAV = [
   { group:"System", items:[
     {id:"system", label:"System", icon:"cpu"},
     {id:"windows", label:"Allgemein", icon:"sliders-horizontal"},
-    {id:"services", label:"Dienste", icon:"server-cog", comingSoon:true},
-    {id:"startup", label:"Autostart", icon:"rocket", comingSoon:true},
+    {id:"services", label:"Dienste", icon:"server-cog"},
+    {id:"startup", label:"Autostart", icon:"rocket"},
     {id:"privacy", label:"Datenschutz", icon:"shield"},
-    {id:"debloat", label:"Debloat", icon:"package", comingSoon:true},
+    {id:"debloat", label:"Debloat", icon:"package"},
   ]},
   { group:"Werkzeuge", items:[
     {id:"check", label:"Check", icon:"scan-search", isNew:true},
@@ -1723,22 +1744,6 @@ const PAGES = {
     T("layout-grid","Startmenü-Empfehlungen ausblenden","Blendet die Empfehlungsliste im Windows-11-Startmenü aus.","safe"),
     T("search","Such-Highlights in der Windows-Suche ausblenden","Blendet wechselnde Such-Highlights und Illustrationen in der Windows-Suche aus.","safe"),
   ]},
-  services:{ title:"Dienste", desc:"Überflüssige Hintergrunddienste sicher stoppen oder auf manuell setzen.", tweaks:[
-    T("server-cog","Windows Search Indexer","Indexierung auf manuell setzen.","mid","-Disk"),
-    T("printer","Druckwarteschlange","Deaktivieren, falls kein Drucker genutzt wird.","safe","-RAM"),
-    T("bluetooth","Bluetooth-Support","Nur wenn keine BT-Geräte verwendet werden.","mid","-RAM"),
-    T("map-pin","Geolocation-Dienst","Standortdienst systemweit stoppen.","safe","Privacy",true),
-    T("fax","Fax & Remote Registry","Legacy-Dienste vollständig deaktivieren.","safe","Sicherheit",true),
-    T("gamepad","Xbox Live Dienste","Nur deaktivieren ohne Game Pass.","mid","-RAM"),
-  ]},
-  startup:{ title:"Autostart", desc:"Bestimme, was beim Hochfahren geladen wird. Weniger Autostart = schnellerer Boot.", tweaks:[
-    T("message-circle","Discord","Hoher Einfluss · 312 MB RAM","safe","Hoch",true),
-    T("cloud","OneDrive","Hoher Einfluss · Sync im Hintergrund","safe","Hoch"),
-    T("music","Spotify","Mittlerer Einfluss · 180 MB RAM","safe","Mittel"),
-    T("store","Steam Client Bootstrapper","Mittlerer Einfluss","safe","Mittel",true),
-    T("monitor-play","Epic Games Launcher","Hoher Einfluss · Update-Check","safe","Hoch"),
-    T("cpu","NVIDIA Overlay","Niedriger Einfluss","safe","Niedrig",true),
-  ]},
   privacy:{ title:"Datenschutz", desc:"Werbe-ID, Standort, Zwischenablage, Eingabe-Sammlung, Kamera und Mikrofon für dein Windows-Benutzerkonto einschränken.", tweaks:[
     T("fingerprint","Windows-Werbe-ID deaktivieren","Deaktiviert die Werbe-ID für dieses Windows-Benutzerkonto.","safe"),
     T("map-pin","Standortzugriff für Apps deaktivieren","Setzt den Standortzugriff für Apps auf „Verweigern“.","safe"),
@@ -1751,14 +1756,6 @@ const PAGES = {
     T("pen-line","Eingabe- und Handschrift-Sammlung deaktivieren","Verhindert das Sammeln von Tipp-, Handschrift- und Kontaktdaten.","safe"),
     T("camera","Kamera-Zugriff für Apps deaktivieren","Verweigert Apps und Desktop-Programmen den Zugriff auf die Kamera.","safe"),
     T("mic","Mikrofon-Zugriff für Apps deaktivieren","Verweigert Apps und Desktop-Programmen den Zugriff auf das Mikrofon.","safe"),
-  ]},
-  debloat:{ title:"Debloat", desc:"Vorinstallierte Apps und Bloatware mit einem Klick deinstallieren.", tweaks:[
-    T("package","Candy Crush & Spiele","Vorinstallierte Store-Spiele entfernen.","safe","-1.2 GB",true),
-    T("newspaper","Nachrichten & Wetter","Widgets und MSN-Apps entfernen.","safe","-RAM",true),
-    T("users","Microsoft Teams (Privat)","Consumer-Teams deinstallieren.","safe","-RAM"),
-    T("box","Xbox App-Paket","Nur ohne Game Pass empfohlen.","mid","-800 MB"),
-    T("globe","Edge-Hintergrundprozesse","Edge bleibt, aber startet nicht mehr vor.","safe","-RAM"),
-    T("trash","OEM-Bloatware","Hersteller-Tools erkennen und entfernen.","mid","-GB"),
   ]},
   registry:{ title:"Explorer & Menüs", desc:"Prüfbare, umkehrbare Explorer-, Taskleisten- und Menü-Einstellungen für dein Windows-Benutzerkonto.", tweaks:[
     T("timer-reset","Menüverzögerung auf 0 setzen","Entfernt die kurze Wartezeit beim Öffnen von Windows-Menüs.","safe"),
@@ -2139,15 +2136,21 @@ function go(id){
   else if(id==="backup") c.innerHTML=backupPage();
   else if(id==="network") c.innerHTML=networkPage();
   else if(id==="system") c.innerHTML=systemPage();
+  else if(id==="services") c.innerHTML=servicesPage();
+  else if(id==="startup") c.innerHTML=startupPage();
+  else if(id==="debloat") c.innerHTML=debloatPage();
   else if(id==="tweaks") c.innerHTML=tweaksOverviewPage();
   else if(id==="help") c.innerHTML=helpPage();
   else if(id==="settings") c.innerHTML=settings();
   else if(PAGES[id]) c.innerHTML=tweakPage(id);
   else c.innerHTML=`<div class="page"><div class="card game-empty"><h3>Bereich nicht gefunden</h3><p>Diese Seite ist in Ghost Core nicht verfügbar.</p></div></div>`;
-  $("#search").placeholder=id==="library"?"Spiele durchsuchen…":id==="messages"?"Freunde oder Chats suchen…":["check","repair","cleanup","network","gamemode","gaming","tweaks"].includes(id)?"In diesem Bereich keine Suche verfügbar":"Tweaks durchsuchen…";
-  $("#search").disabled=["check","repair","cleanup","network","gamemode","gaming","tweaks","drivers","backup"].includes(id);
+  $("#search").placeholder=id==="library"?"Spiele durchsuchen…":id==="messages"?"Freunde oder Chats suchen…":["check","repair","cleanup","network","gamemode","gaming","tweaks","services","startup","debloat"].includes(id)?"In diesem Bereich keine Suche verfügbar":"Tweaks durchsuchen…";
+  $("#search").disabled=["check","repair","cleanup","network","gamemode","gaming","tweaks","drivers","backup","services","startup","debloat"].includes(id);
   updateProfileDisplay();
   icons(); bind(id);
+  if(id==="services") loadServicesInventory();
+  if(id==="startup") loadStartupInventory();
+  if(id==="debloat") loadDebloatInventory();
   if(id==="check"&&systemScan.status==="idle") runSystemScan();
   if(id==="tweaks"&&systemScan.status==="idle") runSystemScan();
   if(id==="repair") loadRepairBackups();
@@ -2165,6 +2168,321 @@ function go(id){
   if(id==="messages"&&socialState.status==="ready") refreshSocialData();
   if(id==="network") loadNetworkPage();
   if(id==="settings"&&socialState.status==="ready") renderSettingsPage();
+}
+
+function managementHeader(title,description,refreshId){
+  return `<div class="page-head"><div><div class="crumb"><i data-lucide="settings-2"></i>Systemverwaltung</div><h2>${title}</h2><p>${description}</p></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="${refreshId}" ${windowsManagementState[state.page]?.busy?"disabled":""}><i data-lucide="refresh-cw"></i>Jetzt prüfen</button></div></div>`;
+}
+function managementAdminBanner(isAdmin,text){
+  if(isAdmin) return "";
+  return `<div class="management-warning"><b>Administratorrechte erforderlich</b><br>${text}<div class="management-controls"><button class="btn btn-primary btn-sm" data-management-elevate><i data-lucide="shield"></i>Als Admin neu starten</button></div></div>`;
+}
+function managementError(stateKey){
+  const model=windowsManagementState[stateKey];
+  if(model.status==="loading"&&!model.data) return `<div class="card management-empty">Windows-Daten werden geprüft …</div>`;
+  if(model.status==="error") return `<div class="management-error">${escapeHtml(model.error)}<div class="management-controls"><button class="btn btn-ghost btn-sm" data-management-retry="${stateKey}"><i data-lucide="refresh-cw"></i>Erneut prüfen</button></div></div>`;
+  return "";
+}
+function servicesPage(){
+  const model=windowsManagementState.services;
+  const result=model.data;
+  const items=result?.services||[];
+  const busy=model.busy;
+  const cards=items.length?items.map(service=>{
+    const manageable=service.available&&["Automatic","Manual","Disabled"].includes(service.startMode)&&["Running","Stopped"].includes(service.state);
+    const disabled=!manageable||busy||(!result.isAdmin);
+    const modeOptions=["Automatic","Manual","Disabled"].map(mode=>
+      `<option value="${mode}" ${service.startMode===mode?"selected":""}>${mode==="Automatic"?"Automatisch":mode==="Manual"?"Manuell":"Deaktiviert"}</option>`).join("");
+    return `<article class="card management-card">
+      <div class="management-card-head"><div><h3>${escapeHtml(service.title||service.name)}</h3><p>${escapeHtml(service.description||"")}</p></div><span class="management-badge ${service.available?"":"warning"}">${service.available?escapeHtml(service.state||"Unbekannt"):"Nicht installiert"}</span></div>
+      <div class="management-summary"><span>Dienst: <b>${escapeHtml(service.name)}</b></span><span>Starttyp: <b>${escapeHtml(service.startMode||"Unbekannt")}</b></span><span>Risiko: ${escapeHtml(service.risk||"Mittel")}</span>${service.hasBackup?'<span class="management-badge success">Ausgangszustand gesichert</span>':""}</div>
+      ${service.available?`<div class="management-controls"><select aria-label="Starttyp für ${escapeHtml(service.title||service.name)}" data-service-mode="${escapeHtml(service.id)}" ${disabled?"disabled":""}>${modeOptions}</select><button class="btn btn-ghost btn-sm" data-service-apply="${escapeHtml(service.id)}" ${disabled?"disabled":""}>Starttyp setzen</button>
+        <button class="btn btn-ghost btn-sm" data-service-state="${escapeHtml(service.id)}" data-service-action="${service.state==="Running"?"stop":"start"}" ${disabled?"disabled":""}>${service.state==="Running"?"Dienst stoppen":"Dienst starten"}</button>
+        ${service.hasBackup?`<button class="btn btn-ghost btn-sm" data-service-restore="${escapeHtml(service.id)}" ${busy||!result.isAdmin?"disabled":""}><i data-lucide="rotate-ccw"></i>Ursprung wiederherstellen</button>`:""}
+      </div>`:""}
+    </article>`;
+  }).join(""):`<div class="card management-empty">${model.status==="ready"?"Keine verwaltbaren Dienste gefunden.":model.status==="error"?"":"Dienste werden geladen …"}</div>`;
+  return `<div class="page windows-management-page">
+    ${managementHeader("Dienste","Live-Inventar ausgewählter Windows-Dienste. Änderungen sind einzeln, benötigen Administratorrechte und werden für eine spätere Wiederherstellung gesichert.","services-refresh")}
+    <div class="management-warning">Ghost Core zeigt nur eine feste Liste optionaler Dienste. Sicherheits-, Update-, RPC- und Kernsystemdienste sind nicht verwaltbar. Starttyp und laufender Zustand sind getrennte Einstellungen; Änderungen können Windows-Funktionen beeinträchtigen. Jede Änderung wird einzeln bestätigt.</div>
+    ${result?managementAdminBanner(result.isAdmin,"Zum Ändern des Starttyps oder Starten/Stoppen eines Dienstes ist eine erhöhte Sitzung erforderlich."): ""}
+    ${managementError("services")}
+    <div class="management-grid">${cards}</div>
+  </div>`;
+}
+function startupPage(){
+  const model=windowsManagementState.startup;
+  const result=model.data;
+  const items=result?.items||[];
+  const rows=items.length?items.map(item=>{
+    const source=item.kind==="registry"?`${item.root} · ${item.view} · ${item.subKey}`:`${item.scope==="allUsers"?"Alle Benutzer":"Aktueller Benutzer"} · Autostart-Ordner`;
+    const command=item.kind==="registry"?item.command:item.path;
+    const blocked=item.requiresAdmin&&!result.isAdmin;
+    const conflict=item.conflict;
+    return `<article class="card management-card">
+      <div class="management-card-head"><div><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(source)}</p></div><span class="management-badge ${conflict?"warning":item.enabled?"success":""}">${conflict?"Konflikt":item.enabled?"Aktiv":"Deaktiviert"}</span></div>
+      <div class="management-details">${item.kind==="registry"?"Befehl / Wert":"Dateipfad"}<code class="management-command">${escapeHtml(command||"—")}</code></div>
+      ${conflict?'<div class="management-warning">Der Eintrag ist aktiv, obwohl eine Sicherung existiert. Ghost Core überschreibt ihn nicht. Entferne den aktiven Eintrag zuerst manuell, wenn du die gesicherte Version wiederherstellen willst.</div>':""}
+      <div class="management-controls"><button class="btn ${item.enabled?"btn-ghost":"btn-primary"} btn-sm" data-startup-toggle="${escapeHtml(item.id)}" data-startup-enabled="${conflict?"false":item.enabled?"true":"false"}" ${busy||blocked?"disabled":""}>${conflict?"Sicherung wiederherstellen":item.enabled?"Deaktivieren":"Wiederherstellen"}</button>${blocked?'<span class="management-badge warning">Admin erforderlich</span>':""}</div>
+    </article>`;
+  }).join(""):`<div class="card management-empty">${model.status==="ready"?"Keine unterstützten Autostart-Einträge gefunden.":"Autostart wird geprüft …"}</div>`;
+  const enabledCount=items.filter(item=>item.enabled).length;
+  const backupCount=items.filter(item=>!item.enabled).length;
+  return `<div class="page windows-management-page">
+    ${managementHeader("Autostart","Prüft Run/RunOnce-Registrywerte (32/64 Bit) und die Windows-Autostartordner für aktuelle und alle Benutzer. Geplante Aufgaben werden nicht geändert.","startup-refresh")}
+    <div class="management-warning">Deaktivieren sichert Registrywerte verschlüsselt lokal; Autostart-Dateien werden in Ghost Cores Benutzerordner verschoben und beim Wiederherstellen nicht überschrieben. Systemweite Einträge benötigen Administratorrechte. Jeder Eintrag wird einzeln bearbeitet.</div>
+    ${result?managementAdminBanner(result.isAdmin,"Systemweite HKLM- und Autostartordner-Einträge benötigen Administratorrechte. Benutzer-Einträge kannst du ohne Erhöhung bearbeiten."): ""}
+    ${managementError("startup")}
+    ${result?`<div class="management-summary"><span>${enabledCount} aktiv</span><span>${backupCount} gesichert/deaktiviert</span><span>${items.length} Einträge geprüft</span></div>`:""}
+    <div class="management-grid">${rows}</div>
+  </div>`;
+}
+function debloatPage(){
+  const model=windowsManagementState.debloat;
+  const result=model.data;
+  const items=result?.apps||[];
+  const rows=items.length?items.map(app=>{
+    const anyInstalled=Number(app.installedUserCount)>0;
+    const hasProvisioned=Number(app.provisionedCount)>0;
+    const currentAvailable=Boolean(app.currentUserInstalled);
+    const allAvailable=anyInstalled||hasProvisioned;
+    return `<article class="card management-card">
+      <div class="management-card-head"><div><h3>${escapeHtml(app.title)}</h3><p>${escapeHtml(app.description)}</p></div><span class="management-badge ${allAvailable?"warning":"success"}">${allAvailable?"Installiert":"Nicht installiert"}</span></div>
+      <div class="management-summary"><span>Aktuelles Konto: <b>${currentAvailable?"Installiert":"Nicht installiert"}</b></span><span>Benutzerinstallationen: <b>${Number(app.installedUserCount)||0}</b></span><span>Neue Benutzer: <b>${result.isAdmin?Number(app.provisionedCount)||0:"Admin-Scan nötig"}</b></span></div>
+      <div class="management-controls">
+        ${currentAvailable?`<button class="btn btn-ghost btn-sm" data-debloat-remove="${escapeHtml(app.id)}" data-debloat-scope="currentUser" ${busy?"disabled":""}>Nur für mich entfernen</button>`:""}
+        ${allAvailable?`<button class="btn btn-danger btn-sm" data-debloat-remove="${escapeHtml(app.id)}" data-debloat-scope="allUsers" ${busy||!result.isAdmin?"disabled":""}>Für alle Benutzer entfernen</button>`:""}
+      </div>
+      <div class="management-details">Paket: <code>${escapeHtml(app.packageName)}</code>${hasProvisioned?" · Für neue Benutzer provisioniert":""}</div>
+    </article>`;
+  }).join(""):`<div class="card management-empty">${model.status==="ready"?"Keine freigegebenen optionalen App-Pakete gefunden.":"App-Pakete werden geprüft …"}</div>`;
+  return `<div class="page windows-management-page">
+    ${managementHeader("Debloat","Scannt eine feste Allowlist optionaler Microsoft-Consumer-Apps. Entferne nur ausgewählte Apps; es gibt keine Sammel- oder Ein-Klick-Deinstallation.","debloat-refresh")}
+    <div class="management-warning">Entfernen für „Nur für mich“ betrifft das aktuelle Konto. „Für alle Benutzer“ entfernt installierte Pakete und kann zusätzlich die Bereitstellung für neue Konten aufheben. Dieser systemweite Schritt lässt sich in Ghost Core nicht zurücksetzen; Neuinstallation kann Store/Windows erfordern. Keine Windows-, Sicherheits-, Store-, Shell- oder Treiberpakete werden angeboten.</div>
+    ${result?managementAdminBanner(result.isAdmin,"Der Scan für alle Konten und provisionierte Pakete sowie systemweite Entfernungen benötigen Administratorrechte."): ""}
+    ${managementError("debloat")}
+    <div class="management-grid">${rows}</div>
+  </div>`;
+}
+function renderWindowsManagementPage(id=state.page){
+  if(state.page!==id) return;
+  const content=$("#content");
+  if(!content) return;
+  if(id==="services") content.innerHTML=servicesPage();
+  else if(id==="startup") content.innerHTML=startupPage();
+  else if(id==="debloat") content.innerHTML=debloatPage();
+  icons();
+  bindWindowsManagementActions(id);
+}
+async function loadServicesInventory(){
+  const model=windowsManagementState.services;
+  if(model.busy) return;
+  model.busy=true; model.status="loading"; model.error="";
+  renderWindowsManagementPage("services");
+  try{
+    if(!window.ghostWindowsManagement) throw new Error("Windows-Verwaltung ist in dieser App-Version nicht verfügbar.");
+    model.data=await window.ghostWindowsManagement.scanServices();
+    model.status="ready";
+  }catch(error){
+    model.error=error.message||"Windows-Dienste konnten nicht geprüft werden.";
+    model.status="error";
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("services");
+  }
+}
+async function loadStartupInventory(){
+  const model=windowsManagementState.startup;
+  if(model.busy) return;
+  model.busy=true; model.status="loading"; model.error="";
+  renderWindowsManagementPage("startup");
+  try{
+    if(!window.ghostWindowsManagement) throw new Error("Windows-Verwaltung ist in dieser App-Version nicht verfügbar.");
+    model.data=await window.ghostWindowsManagement.scanStartup();
+    model.status="ready";
+  }catch(error){
+    model.error=error.message||"Autostart konnte nicht geprüft werden.";
+    model.status="error";
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("startup");
+  }
+}
+async function loadDebloatInventory(){
+  const model=windowsManagementState.debloat;
+  if(model.busy) return;
+  model.busy=true; model.status="loading"; model.error="";
+  renderWindowsManagementPage("debloat");
+  try{
+    if(!window.ghostWindowsManagement) throw new Error("Windows-Verwaltung ist in dieser App-Version nicht verfügbar.");
+    model.data=await window.ghostWindowsManagement.scanDebloat();
+    model.status="ready";
+  }catch(error){
+    model.error=error.message||"App-Pakete konnten nicht geprüft werden.";
+    model.status="error";
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("debloat");
+  }
+}
+async function requestWindowsAdmin(){
+  try{
+    const result=await window.ghostGameMode.requestElevation();
+    if(result?.alreadyElevated) toast("Ghost Core läuft bereits mit Administratorrechten","shield-check");
+  }catch(error){
+    toast(error.message||"Administratorrechte konnten nicht angefordert werden","triangle-alert");
+  }
+}
+async function changeManagedService(kind,id,value=""){
+  const model=windowsManagementState.services;
+  if(model.busy||!window.ghostWindowsManagement) return;
+  const service=model.data?.services?.find(item=>item.id===id);
+  if(!service) return;
+  const title=service.title||service.name;
+  let confirmed;
+  if(kind==="mode"){
+    const label=value==="Automatic"?"Automatisch":value==="Manual"?"Manuell":"Deaktiviert";
+    confirmed=await confirmInApp({
+      title:`Starttyp von ${title} ändern?`,
+      message:`Der Windows-Dienst wird auf „${label}“ gesetzt.`,
+      detail:"Das Ändern kann Windows-Funktionen beeinträchtigen. Ghost Core sichert den vorherigen Starttyp und Dienstzustand.",
+      confirmLabel:"Starttyp ändern",
+      danger:value==="Disabled",
+    });
+  }else if(kind==="state"){
+    const actionLabel=value==="stop"?"stoppen":"starten";
+    confirmed=await confirmInApp({
+      title:`Dienst ${actionLabel}?`,
+      message:`${title} wird ${actionLabel}.`,
+      detail:"Einige Windows-Funktionen oder verbundene Geräte können währenddessen ausfallen. Der vorherige Zustand wird gesichert.",
+      confirmLabel:`${value==="stop"?"Stoppen":"Starten"}`,
+      danger:value==="stop",
+    });
+  }else{
+    confirmed=await confirmInApp({
+      title:`${title} wiederherstellen?`,
+      message:"Ghost Core setzt Starttyp und laufenden Zustand auf die erste vor dieser Änderung gesicherte Konfiguration zurück.",
+      confirmLabel:"Wiederherstellen",
+    });
+  }
+  if(!confirmed) return;
+  model.busy=true; model.error="";
+  renderWindowsManagementPage("services");
+  showOperationDialog({title:"Windows-Dienst wird geändert",message:`${title}: Ghost Core prüft die Ausgangswerte und führt nur die bestätigte Änderung aus.`,icon:"server-cog"});
+  try{
+    const result=kind==="mode"
+      ?await window.ghostWindowsManagement.setServiceMode(id,value)
+      :kind==="state"
+        ?await window.ghostWindowsManagement.setServiceState(id,value)
+        :await window.ghostWindowsManagement.restoreService(id);
+    model.data=result; model.status="ready";
+    finishOperationDialog({status:"success",title:"Dienständerung abgeschlossen",message:`${title} wurde geprüft.`,detail:"Der aktuelle Windows-Zustand wurde erneut eingelesen."});
+  }catch(error){
+    model.error=error.message||"Die Windows-Dienständerung ist fehlgeschlagen.";
+    finishOperationDialog({status:"error",title:"Dienständerung fehlgeschlagen",message:model.error,detail:"Ghost Core hat die Änderung nicht als erfolgreich bestätigt. Falls Administratorrechte fehlen, starte die App über „Als Admin neu starten“."});
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("services");
+  }
+}
+async function changeStartupEnabled(id,enabled){
+  const model=windowsManagementState.startup;
+  if(model.busy||!window.ghostWindowsManagement) return;
+  const item=model.data?.items?.find(entry=>entry.id===id);
+  if(!item) return;
+  const confirmed=await confirmInApp({
+    title:enabled?"Autostart wiederherstellen?":"Autostart deaktivieren?",
+    message:enabled
+      ?`„${item.name}“ wird am ursprünglichen Ort wiederhergestellt.`
+      :`„${item.name}“ wird für ${item.scope==="allUsers"||item.root==="HKLM"?"alle Benutzer":"dein Benutzerkonto"} deaktiviert.`,
+    detail:enabled
+      ?"Vorhandene Dateien oder Registrywerte werden nicht überschrieben. Bei einem Konflikt bricht Ghost Core ab."
+      :"Der Registrywert wird verschlüsselt gesichert oder die Startdatei in den Ghost-Core-Benutzerordner verschoben. Es werden keine geplanten Aufgaben geändert.",
+    confirmLabel:enabled?"Wiederherstellen":"Deaktivieren",
+    danger:!enabled,
+  });
+  if(!confirmed) return;
+  model.busy=true; model.error="";
+  renderWindowsManagementPage("startup");
+  showOperationDialog({title:enabled?"Autostart wird wiederhergestellt":"Autostart wird deaktiviert",message:`Ghost Core bearbeitet nur „${item.name}“ und prüft danach den Autostart erneut.`,icon:"rocket"});
+  try{
+    model.data=await window.ghostWindowsManagement.setStartupEnabled(id,enabled);
+    model.status="ready";
+    finishOperationDialog({status:"success",title:enabled?"Autostart wiederhergestellt":"Autostart deaktiviert",message:`„${item.name}“ wurde geprüft.`,detail:"Der Autostart wurde erneut eingelesen."});
+  }catch(error){
+    model.error=error.message||"Der Autostart-Eintrag konnte nicht geändert werden.";
+    finishOperationDialog({status:"error",title:"Autostart nicht geändert",message:model.error,detail:"Der Vorgang wurde nicht als erfolgreich bestätigt. Bei systemweiten Einträgen starte Ghost Core mit Administratorrechten."});
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("startup");
+  }
+}
+async function removeManagedApp(id,scope){
+  const model=windowsManagementState.debloat;
+  if(model.busy||!window.ghostWindowsManagement) return;
+  const app=model.data?.apps?.find(item=>item.id===id);
+  if(!app) return;
+  const allUsers=scope==="allUsers";
+  const confirmed=await confirmInApp({
+    title:allUsers?"App für alle Benutzer entfernen?":"App für dein Konto entfernen?",
+    message:allUsers
+      ?`${app.title} wird für alle vorhandenen Konten entfernt; die Windows-Bereitstellung für neue Konten wird ebenfalls geprüft.`
+      :`${app.title} wird nur für das aktuelle Windows-Benutzerkonto deinstalliert.`,
+    detail:allUsers
+      ?"Dieser systemweite Schritt ist über Ghost Core nicht rückgängig zu machen. Andere Windows-Funktionen können von App-Abhängigkeiten betroffen sein. Nur die ausgewählte Allowlist-App wird bearbeitet."
+      :"Die App kann für andere Konten und neue Benutzer installiert bleiben. Eine Neuinstallation kann über den Microsoft Store erforderlich sein.",
+    confirmLabel:allUsers?"Für alle entfernen":"Für mich entfernen",
+    danger:true,
+  });
+  if(!confirmed) return;
+  model.busy=true; model.error="";
+  renderWindowsManagementPage("debloat");
+  showOperationDialog({title:"Ausgewählte App wird entfernt",message:`Ghost Core bearbeitet nur das freigegebene Paket „${app.packageName}“.`,icon:"package"});
+  try{
+    const result=await window.ghostWindowsManagement.removeDebloatApp(id,scope);
+    model.data=result.inventory; model.status="ready";
+    finishOperationDialog({
+      status:"success",
+      title:"App-Entfernung abgeschlossen",
+      message:`${app.title}: ${result.removedPackages||0} installierte Paket(e) entfernt.`,
+      detail:scope==="allUsers"?`${result.deprovisionedPackages||0} Paket(e) für neue Benutzer deprovisioniert.`:"Es wurde ausschließlich das aktuelle Benutzerkonto bearbeitet.",
+    });
+  }catch(error){
+    model.error=error.message||"Die App konnte nicht vollständig entfernt werden.";
+    finishOperationDialog({status:"error",title:"App-Entfernung fehlgeschlagen",message:model.error,detail:"Windows kann Teiländerungen durchgeführt haben. Scanne den Bestand erneut; systemweite Entfernungen benötigen Administratorrechte."});
+  }finally{
+    model.busy=false;
+    renderWindowsManagementPage("debloat");
+  }
+}
+function bindWindowsManagementActions(id){
+  if(!["services","startup","debloat"].includes(id)) return;
+  const refresh={
+    services:loadServicesInventory,
+    startup:loadStartupInventory,
+    debloat:loadDebloatInventory,
+  }[id];
+  const refreshButton=$("#"+id+"-refresh");
+  if(refreshButton) refreshButton.onclick=refresh;
+  document.querySelectorAll("[data-management-elevate]").forEach(button=>
+    button.addEventListener("click",requestWindowsAdmin));
+  document.querySelectorAll("[data-management-retry]").forEach(button=>{
+    const retry={services:loadServicesInventory,startup:loadStartupInventory,debloat:loadDebloatInventory}[button.dataset.managementRetry];
+    if(retry) button.addEventListener("click",retry);
+  });
+  document.querySelectorAll("[data-service-apply]").forEach(button=>button.addEventListener("click",()=>{
+    const select=Array.from(document.querySelectorAll("[data-service-mode]"))
+      .find(input=>input.dataset.serviceMode===button.dataset.serviceApply);
+    if(select) changeManagedService("mode",button.dataset.serviceApply,select.value);
+  }));
+  document.querySelectorAll("[data-service-state]").forEach(button=>button.addEventListener("click",()=>
+    changeManagedService("state",button.dataset.serviceState,button.dataset.serviceAction)));
+  document.querySelectorAll("[data-service-restore]").forEach(button=>button.addEventListener("click",()=>
+    changeManagedService("restore",button.dataset.serviceRestore)));
+  document.querySelectorAll("[data-startup-toggle]").forEach(button=>button.addEventListener("click",()=>
+    changeStartupEnabled(button.dataset.startupToggle,button.dataset.startupEnabled==="false")));
+  document.querySelectorAll("[data-debloat-remove]").forEach(button=>button.addEventListener("click",()=>
+    removeManagedApp(button.dataset.debloatRemove,button.dataset.debloatScope)));
 }
 
 function gamingPage(){
@@ -5944,6 +6262,7 @@ function gameModePage(){
 function bind(id){
   document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>go(b.dataset.go));
   if(id==="tweaks"||PAGES[id]) bindTweakActions();
+  if(["services","startup","debloat"].includes(id)) bindWindowsManagementActions(id);
   if(id==="network"){
     document.querySelectorAll("[data-network-tab]").forEach(button=>button.addEventListener("click",()=>{
       if(networkState.tab==="scanner"&&button.dataset.networkTab!=="scanner") stopNetworkLive();

@@ -8,6 +8,7 @@ const { createGameModeService } = require("./game-mode-service");
 const { createTweakService } = require("./tweak-service");
 const { createMaintenanceService } = require("./maintenance-service");
 const { createNetworkService } = require("./network-service");
+const { createWindowsManagementService } = require("./windows-management-service");
 const { createDriverService } = require("./driver-service");
 const fs = require("fs");
 const http = require("http");
@@ -31,6 +32,7 @@ let tweakService;
 let maintenanceService;
 let networkService;
 let driverService;
+let windowsManagementService;
 let socialService;
 let gameModeShutdownCompleted = false;
 let networkShutdownCompleted = false;
@@ -1017,6 +1019,14 @@ function driverServiceForEvent(event) {
   return driverService;
 }
 
+function windowsManagementServiceForEvent(event) {
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
+    throw new Error("Windows-Verwaltungsaufruf von einem nicht autorisierten Fenster abgelehnt.");
+  }
+  if (!windowsManagementService) throw new Error("Der Windows-Verwaltungsdienst ist noch nicht bereit.");
+  return windowsManagementService;
+}
+
 function gameModeForEvent(event) {
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents) {
     throw new Error("Game-Mode-Aufruf von einem nicht autorisierten Fenster abgelehnt.");
@@ -1037,7 +1047,7 @@ function readSupabaseConfig() {
   };
 }
 
-function readSecureValues(filePath) {
+function readSecureValues(filePath, dataLabel = "Supabase-Sitzung") {
   let encrypted;
   try {
     encrypted = fs.readFileSync(filePath);
@@ -1047,26 +1057,26 @@ function readSecureValues(filePath) {
   }
 
   if (!safeStorage.isEncryptionAvailable()) {
-    throw new Error("Windows kann die Supabase-Sitzung nicht sicher entschlüsseln.");
+    throw new Error(`Windows kann die ${dataLabel} nicht sicher entschlüsseln.`);
   }
 
   let values;
   try {
     values = JSON.parse(safeStorage.decryptString(encrypted));
   } catch (error) {
-    throw new Error(`Die gespeicherte Supabase-Sitzung ist ungültig: ${error.message}`);
+    throw new Error(`Die gespeicherte ${dataLabel} ist ungültig: ${error.message}`);
   }
   if (!values || typeof values !== "object" || Array.isArray(values)) {
-    throw new Error("Die gespeicherte Supabase-Sitzung hat ein ungültiges Format.");
+    throw new Error(`Die gespeicherte ${dataLabel} hat ein ungültiges Format.`);
   }
   return values;
 }
 
-function createSecureStorage() {
-  const filePath = path.join(app.getPath("userData"), "supabase-session.bin");
+function createSecureStorage(fileName = "supabase-session.bin", dataLabel = "Supabase-Sitzung") {
+  const filePath = path.join(app.getPath("userData"), fileName);
   const writeValues = (values) => {
     if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error("Windows kann die Supabase-Sitzung nicht sicher verschlüsseln.");
+      throw new Error(`Windows kann die ${dataLabel} nicht sicher verschlüsseln.`);
     }
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, safeStorage.encryptString(JSON.stringify(values)));
@@ -1074,16 +1084,16 @@ function createSecureStorage() {
 
   return {
     getItem(key) {
-      const values = readSecureValues(filePath);
+      const values = readSecureValues(filePath, dataLabel);
       return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : null;
     },
     setItem(key, value) {
-      const values = readSecureValues(filePath);
+      const values = readSecureValues(filePath, dataLabel);
       values[key] = value;
       writeValues(values);
     },
     removeItem(key) {
-      const values = readSecureValues(filePath);
+      const values = readSecureValues(filePath, dataLabel);
       delete values[key];
       if (Object.keys(values).length > 0) {
         writeValues(values);
@@ -1570,6 +1580,19 @@ ipcMain.handle("tweaks:snapshots:list", event => tweakServiceForEvent(event).lis
 ipcMain.handle("tweaks:snapshots:create", event => tweakServiceForEvent(event).createSnapshot());
 ipcMain.handle("tweaks:snapshots:restore", (event, id) => tweakServiceForEvent(event).restoreSnapshot(id));
 ipcMain.handle("tweaks:snapshots:delete", (event, id) => tweakServiceForEvent(event).deleteSnapshot(id));
+ipcMain.handle("windows-management:services-scan", event => windowsManagementServiceForEvent(event).scanServices());
+ipcMain.handle("windows-management:service-mode", (event, id, mode) =>
+  windowsManagementServiceForEvent(event).setServiceMode(id, mode));
+ipcMain.handle("windows-management:service-state", (event, id, action) =>
+  windowsManagementServiceForEvent(event).setServiceState(id, action));
+ipcMain.handle("windows-management:service-restore", (event, id) =>
+  windowsManagementServiceForEvent(event).restoreService(id));
+ipcMain.handle("windows-management:startup-scan", event => windowsManagementServiceForEvent(event).scanStartup());
+ipcMain.handle("windows-management:startup-enabled", (event, id, enabled) =>
+  windowsManagementServiceForEvent(event).setStartupEnabled(id, enabled));
+ipcMain.handle("windows-management:debloat-scan", event => windowsManagementServiceForEvent(event).scanDebloat());
+ipcMain.handle("windows-management:debloat-remove", (event, id, scope) =>
+  windowsManagementServiceForEvent(event).removeDebloatApp(id, scope));
 ipcMain.handle("drivers:scan", event => driverServiceForEvent(event).scan());
 ipcMain.handle("drivers:download", (event, scanId, updateIds) =>
   driverServiceForEvent(event).download(scanId, updateIds));
@@ -1618,6 +1641,10 @@ app.whenReady().then(() => {
   tweakService = createTweakService({ app });
   maintenanceService = createMaintenanceService({ app });
   networkService = createNetworkService({ app });
+  windowsManagementService = createWindowsManagementService({
+    app,
+    storage: createSecureStorage("windows-management.bin", "Windows-Verwaltungssicherung"),
+  });
   driverService = createDriverService();
   gameModeService = createGameModeService({
     app,

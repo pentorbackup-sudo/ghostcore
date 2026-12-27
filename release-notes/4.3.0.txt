@@ -1,0 +1,7 @@
+Ghost Core 4.3.0
+
+- Macht Windows-Dienste, Autostart-Einträge und ausgewählte optionale Appx-Pakete über echte Systemscans verwaltbar.
+- Sichert vorherige Dienstzustände und Autostart-Registrywerte verschlüsselt; Änderungen benötigen individuelle Bestätigung und bei systemweiten Aktionen Administratorrechte.
+- Ergänzt für Debloat getrennte, ausdrücklich bestätigte Aktionen für das aktuelle Konto oder alle Benutzer; systemweite App-Entfernung und Deprovisionierung werden als nicht automatisch wiederherstellbar gekennzeichnet.
+- Entfernt die bisherigen Demo-/Coming-Soon-Karten für Dienste, Autostart und Debloat.
+- Ergänzt Validierungs- und Wiederherstellungstests.

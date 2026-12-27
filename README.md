@@ -1,6 +1,6 @@
 # Ghost Core – Desktop-App
 
-Ghost Core ist eine Windows-App auf Electron-Basis. Der lokale Systemscan liest ausgewählte Systemdaten und Einstellungen aus. Sieben geprüfte Benutzerkonto-Tweaks lassen sich einzeln oder gesammelt anwenden, werden danach erneut aus Windows gelesen und können mit gesicherten Ausgangswerten zurückgesetzt werden. Nicht verfügbare Tweak-Kategorien sind als **Coming Soon** markiert und zeigen keine Demo-Aktionen.
+Ghost Core ist eine Windows-App auf Electron-Basis. Der lokale Systemscan liest ausgewählte Systemdaten und Einstellungen aus. Sieben geprüfte Benutzerkonto-Tweaks lassen sich einzeln oder gesammelt anwenden, werden danach erneut aus Windows gelesen und können mit gesicherten Ausgangswerten zurückgesetzt werden. Die Systemseiten **Dienste**, **Autostart** und **Debloat** lesen echte Windows-Bestände; Änderungen sind auf freigegebene Einträge begrenzt und werden einzeln bestätigt. Noch nicht verfügbare Kategorien sind als **Coming Soon** markiert und zeigen keine Demo-Aktionen.
 
 ## Start und Build
 
@@ -28,6 +28,14 @@ Der System-Score ist eine Heuristik aus freiem RAM, freiem Speicher auf dem Syst
 ### Windows-Tweaks und Registry
 
 Auf **Tweak-Status** sind Game DVR/Hintergrundaufnahmen, Mausbeschleunigung, Windows-Werbe-ID und Menüverzögerung implementiert. **Registry** ergänzt Dateinamenerweiterungen, versteckte Dateien und den vollständigen Explorer-Pfad. Wähle beliebig viele nicht bereits erkannte Tweaks aus und wende sie gemeinsam an. Ghost Core sichert die vorherigen Werte lokal in `app.getPath("userData")/tweak-backups.json`; über **Gesicherte Werte wiederherstellen** können diese Werte zurückgesetzt werden. Die Auswahl ändert nur Werte des aktuellen Windows-Benutzerkontos und benötigt keine Administratorrechte. Für Explorer-Änderungen kann es erforderlich sein, ein Explorer-Fenster neu zu öffnen oder sich ab- und wieder anzumelden. Änderungen werden anschließend erneut gescannt; weitere Tweak-Kategorien zeigen **Coming Soon** statt funktionsloser Demo-Karten.
+
+### Dienste, Autostart und Debloat
+
+- **Dienste** liest eine feste Allowlist optionaler Windows-Dienste aus. Starttyp (automatisch, manuell, deaktiviert) und laufender Zustand (starten/stoppen) sind getrennte, jeweils einzeln bestätigte Aktionen. Vor der ersten Änderung sichert Ghost Core Starttyp und Zustand verschlüsselt lokal; **Ursprung wiederherstellen** setzt genau diese Werte zurück. Sicherheits-, Update-, RPC- und Kernsystemdienste sind nicht in der Allowlist. Änderungen brauchen Administratorrechte.
+- **Autostart** scannt Registrywerte aus `Run` und `RunOnce` in 32-/64-Bit-Ansichten sowie die Windows-Autostartordner des aktuellen und aller Benutzer. Einzelne Einträge lassen sich deaktivieren und wiederherstellen. Registrywerte werden verschlüsselt gesichert; eine Autostart-Datei wird in den Ghost-Core-Benutzerordner verschoben und beim Wiederherstellen nicht überschrieben, falls am Originalort bereits eine Datei liegt. Systemweite Einträge benötigen Administratorrechte. Geplante Aufgaben werden nicht verwaltet.
+- **Debloat** scannt eine begrenzte Allowlist optionaler Consumer-Appx-Pakete. Eine App kann für das aktuelle Konto entfernt werden; Administratoren können die ausdrücklich ausgewählte App zusätzlich für alle Benutzer entfernen und ihre Bereitstellung für neue Konten aufheben. Vorher zeigt Ghost Core die betroffenen Konten/Bereitstellungen und fragt einzeln nach. Die Entfernung für alle Benutzer wird nicht durch Ghost Core gesichert und kann irreversibel sein; eine Neuinstallation kann Store oder Windows erfordern. Es gibt keine Sammel-Deinstallation und keine Entfernung von Windows-, Sicherheits-, Store-, Shell- oder Treiberkomponenten.
+
+Alle drei Seiten zeigen Scan- und Aktionsfehler ausdrücklich an. Bei Bedarf kann Ghost Core über **Als Admin neu starten** regulär die Windows-UAC anfordern; sie wird nicht umgangen.
 
 ### Treiber prüfen und herunterladen
 
@@ -84,11 +92,11 @@ GitHub Releases im öffentlichen Repository `ghostcore` stellen den NSIS-Install
 Für einen Release:
 
 1. Pflege die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt`.
-2. Prüfe, dass Tag und `package.json` dieselbe Version enthalten. Für diese Version ist es `v4.2.9`:
+2. Prüfe, dass Tag und `package.json` dieselbe Version enthalten. Für diese Version ist es `v4.3.0`:
 
    ```powershell
-   git tag v4.2.9
-   git push origin v4.2.9
+   git tag v4.3.0
+   git push origin v4.3.0
    ```
 
 3. GitHub Actions prüft die Version, baut den Installer und veröffentlicht Installer, Block Map und `latest.yml`. Die portable EXE wird nicht veröffentlicht und bleibt ein manueller Download.
@@ -227,7 +235,7 @@ Bei Berechtigungsfehlern bietet Ghost Core optional einen regulären Neustart mi
 
 ### Noch nicht implementiert („Coming Soon“)
 
-Folgende Funktionen sind in der Oberfläche deaktiviert und ausdrücklich als **Coming Soon** gekennzeichnet: Automatische CPU-Core-Zuweisung (Affinity), System-Timer-Auflösung (0,5 ms), automatische Hintergrund-Bereinigung, Windows-Dienste pausieren, Netzwerk-Priorisierung / DSCP & QoS, Windows-Update pausieren, GPU-Zuweisung pro Spiel und automatische FPS-Steigerung. Hintergrundprozesse werden niemals pauschal beendet.
+Folgende Funktionen sind in der Oberfläche deaktiviert und ausdrücklich als **Coming Soon** gekennzeichnet: Automatische CPU-Core-Zuweisung (Affinity), System-Timer-Auflösung (0,5 ms), automatische Hintergrund-Bereinigung, Windows-Dienste pausieren/fortsetzen, Netzwerk-Priorisierung / DSCP & QoS, Windows-Update pausieren, GPU-Zuweisung pro Spiel und automatische FPS-Steigerung. Hintergrundprozesse werden niemals pauschal beendet.
 
 ## PC-Tweaks-Übersicht
 
@@ -243,7 +251,7 @@ Der Bereich **PC Tweaks → Übersicht** (`app/index.html`, `tweak-service.js`, 
   - **Maus & Tastatur** (5): Mausbeschleunigung, Tastatur-Wiederholung, Mausspur, Standard-Mausgeschwindigkeit, Mausrad mit 5 Zeilen.
   - **Datenschutz** (11): Werbe-ID, Standortzugriff, Feedbackanfragen, maßgeschneiderte Erlebnisse, App-Startverfolgung, Zwischenablage-Verlauf, Fehlerberichte (Premium), Online-Spracherkennung (Premium), Eingabe-/Handschrift-Sammlung (Premium), Kamera-Zugriff (Premium), Mikrofon-Zugriff (Premium).
   - **Explorer & Menüs** (13): Menüverzögerung, Dateiendungen, versteckte Dateien, vollständiger Pfad, Schnellzugriff-Verlauf, Taskleisten-Suche, Taskleiste linksbündig (Premium), Widgets-Schaltfläche (Premium), Aufgabenansicht-Schaltfläche, Uhr mit Sekunden (Premium), kompakte Explorer-Ansicht (Premium), Desktop-Symbole ausblenden (Premium), Synchronisierungs-Hinweise.
-  Jede Kategorie hat echte Zähler, Status je Tweak, „Kategorie öffnen“ und „Fehlende anwenden“ (öffnet denselben Auswahl-Dialog). Weitere Kategorien (Grafikkarte, Energie, Dienste, Autostart, Debloat) erscheinen als deaktivierte Coming-Soon-Chips. Werte, die Windows noch nicht angelegt hat, gelten als nicht angewendet und sind messbar, sobald der Scan abgeschlossen ist.
+  Jede Kategorie hat echte Zähler, Status je Tweak, „Kategorie öffnen“ und „Fehlende anwenden“ (öffnet denselben Auswahl-Dialog). Weitere Tweak-Kategorien (z. B. Grafikkarte und Energie) erscheinen als deaktivierte Coming-Soon-Chips. Dienste, Autostart und Debloat haben separate Windows-Verwaltungsseiten außerhalb des Registry-Tweak-Katalogs.
 - **Sicherheit:** Jede Änderung läuft über `ghostTweaks.apply` mit Vorher-Snapshot und Backup; „Gesicherte Werte wiederherstellen“ nutzt den bestehenden Restore-Weg und stellt tiefere Registry-Schlüssel zuerst wieder her, damit neu angelegte Schlüssel leer zurückbleiben und entfernt werden. Die Registry-Aufträge werden als temporäre JSON-Datei an PowerShell übergeben, damit auch das Komplettpaket mit 48 Tweaks nicht an Windows-Befehlszeilenlimits stößt. Der Bereich „Windows-Messpunkte“ listet alle Prüfpunkte des letzten Scans aufklappbar auf.
 
 ## Projektdateien
@@ -254,6 +262,7 @@ Der Bereich **PC Tweaks → Übersicht** (`app/index.html`, `tweak-service.js`, 
 | `main.js` | Electron-Hauptprozess, Discord-Anmeldung und Freigabeprüfung |
 | `game-library.js` | Lokale Launcher-Erkennung, sichere Spielstarts und spielbezogene lokale Einstellungen |
 | `game-mode-service.js` | Game-Mode-Profile, automatische Spielerkennung, Snapshots, Rollback und Live-Messwerte |
+| `windows-management-service.js` | Allowlist-basierte Verwaltung von Windows-Diensten, Autostart und Appx-Paketen |
 | `social-service.js` | Authentifizierte Social-RPCs, Realtime-Ereignisse, Status, Chat-Bilder und Spieleinladungen |
 | `tweak-catalog.js` | Whitelist der 48 echten Benutzertweaks (HKCU, DWord/String), davon 16 Premium |
 | `tweak-service.js` | Gesicherte Anwendung, Snapshots, Backup und Wiederherstellung der Katalog-Tweaks |

@@ -128,6 +128,17 @@ contextBridge.exposeInMainWorld("ghostTweaks", {
   deleteSnapshot: id => ipcRenderer.invoke("tweaks:snapshots:delete", id),
 });
 
+contextBridge.exposeInMainWorld("ghostWindowsManagement", {
+  scanServices: () => ipcRenderer.invoke("windows-management:services-scan"),
+  setServiceMode: (id, mode) => ipcRenderer.invoke("windows-management:service-mode", id, mode),
+  setServiceState: (id, action) => ipcRenderer.invoke("windows-management:service-state", id, action),
+  restoreService: id => ipcRenderer.invoke("windows-management:service-restore", id),
+  scanStartup: () => ipcRenderer.invoke("windows-management:startup-scan"),
+  setStartupEnabled: (id, enabled) => ipcRenderer.invoke("windows-management:startup-enabled", id, enabled),
+  scanDebloat: () => ipcRenderer.invoke("windows-management:debloat-scan"),
+  removeDebloatApp: (id, scope) => ipcRenderer.invoke("windows-management:debloat-remove", id, scope),
+});
+
 contextBridge.exposeInMainWorld("ghostDrivers", {
   scan: () => ipcRenderer.invoke("drivers:scan"),
   download: (scanId, updateIds) => ipcRenderer.invoke("drivers:download", scanId, updateIds),
