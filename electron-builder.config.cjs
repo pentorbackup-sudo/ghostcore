@@ -1,4 +1,4 @@
-const repository = process.env.GHOST_CORE_RELEASE_REPOSITORY || process.env.GITHUB_REPOSITORY || "";
+const repository = process.env.GITHUB_REPOSITORY || "";
 const [owner, repo] = repository.split("/");
 
 module.exports = {

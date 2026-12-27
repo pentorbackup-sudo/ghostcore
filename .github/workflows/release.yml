@@ -8,9 +8,6 @@ on:
 permissions:
   contents: write
 
-env:
-  GHOST_CORE_RELEASE_REPOSITORY: pentorbackup-sudo/ghostcore-releases
-
 jobs:
   release:
     runs-on: windows-latest
@@ -56,8 +53,7 @@ jobs:
       - name: Create GitHub release with NSIS update files
         shell: pwsh
         env:
-          GH_TOKEN: ${{ secrets.GHOST_CORE_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $env:GH_TOKEN) { throw "GHOST_CORE_RELEASE_TOKEN muss im privaten Quell-Repository gesetzt sein." }
-          gh release create $tag dist/*.exe dist/*.blockmap dist/*.yml --repo $env:GHOST_CORE_RELEASE_REPOSITORY --title "Ghost Core $tag" --notes-file release-notes.txt
+          gh release create $tag dist/*.exe dist/*.blockmap dist/*.yml --repo $env:GITHUB_REPOSITORY --title "Ghost Core $tag" --notes-file release-notes.txt

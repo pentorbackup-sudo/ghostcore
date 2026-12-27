@@ -75,32 +75,25 @@ Die Vollbildoption verwendet nur den benutzerspezifischen AppCompat-Eintrag für
 
 Git ist die Versionsverwaltung; GitHub Releases verteilt die Installer. Ghost Core prüft bei installierten NSIS-Versionen beim Start auf Updates. Die portable EXE bleibt ein manueller Download und wird nicht automatisch aktualisiert. Der NSIS-Installer hat einen Dateinamen ohne Leerzeichen, damit der Pfad in `latest.yml` mit dem hochgeladenen GitHub-Asset übereinstimmt. Die Windows-Update-Unterstützung von electron-builder ist für NSIS vorgesehen: https://www.electron.build/v26/docs/features/auto-update/
 
-Der Quellcode liegt im privaten Repository `ghostcore`; Nutzer laden nur Installer und Update-Metadaten aus dem öffentlichen Repository `ghostcore-releases`. Ein öffentliches Repository stellt immer auch den Quellcode als ZIP/TAR bereit; daher darf das Quell-Repository nicht öffentlich bleiben.
+GitHub Releases im öffentlichen Repository `ghostcore` stellen den NSIS-Installer für Downloads und Updates bereit. Da dieses Repository öffentlich ist, können Nutzer auch den Quellcode herunterladen.
 
 - `.gitignore` schließt `node_modules/` und `dist/` aus.
-- `.github/workflows/release.yml` baut bei einem Versions-Tag `v*.*.*` den NSIS-Installer und veröffentlicht nur Installer, Block Map und `latest.yml` im Release-Repository.
-- `electron-builder.config.cjs` verwendet `GHOST_CORE_RELEASE_REPOSITORY` als öffentliches Update-Ziel.
-- Das Quell-Repository benötigt das GitHub-Actions-Secret `GHOST_CORE_RELEASE_TOKEN` mit Schreibzugriff auf das Release-Repository. Der Token darf nicht in Projektdateien oder Commits stehen.
+- `.github/workflows/release.yml` baut bei einem Versions-Tag `v*.*.*` den NSIS-Installer und veröffentlicht Installer, Block Map und `latest.yml` als GitHub Release.
+- `electron-builder.config.cjs` liest Owner und Repository in GitHub Actions aus `GITHUB_REPOSITORY`.
 
-Einmalige Einrichtung durch den Repository-Administrator:
+Für einen Release:
 
-1. Stelle das bestehende Quellcode-Repository auf **Private**. Bereits erstellte lokale Kopien lassen sich dadurch nicht zurückrufen.
-2. Erstelle `ghostcore-releases` als **Public**. Das öffentliche Repository enthält nur GitHub-Releases, keine App-Quellen.
-3. Erstelle einen Fine-grained Personal Access Token mit `Contents: Read and write` nur für `ghostcore-releases` und speichere ihn im privaten Quell-Repository unter **Settings → Secrets and variables → Actions** als `GHOST_CORE_RELEASE_TOKEN`.
-4. Lege Quellcodeänderungen in Git ab, pushe `main` und danach den Release-Tag. Für diese Version ist es `v4.2.9`; künftig muss der Tag exakt der Version in `package.json` entsprechen:
+1. Pflege die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt`.
+2. Prüfe, dass Tag und `package.json` dieselbe Version enthalten. Für diese Version ist es `v4.2.9`:
 
    ```powershell
-   git add <quellcode-dateien>
-   git commit -m "Prepare Ghost Core 4.2.9 release"
-   git push origin main
    git tag v4.2.9
    git push origin v4.2.9
    ```
 
-5. Vor dem Release die tatsächlichen Änderungen in `release-notes/X.Y.Z.txt` pflegen. Der Workflow veröffentlicht diesen Klartext als Release-Text.
-6. Der Workflow prüft, dass der Tag `vX.Y.Z` exakt der Version in `package.json` entspricht. Die portable EXE wird nicht veröffentlicht und bleibt ein manueller Download.
-7. Installierte NSIS-Versionen prüfen beim Start auf Updates im öffentlichen Release-Repository. Ein verfügbares Update wird automatisch heruntergeladen; die Installation wartet auf „Jetzt neu starten und installieren“.
-8. Nutzer müssen zuerst eine Version ab 4.2.1 mit dem Auto-Updater installieren. Ghost-Core-Versionen vor 4.2.1 enthalten keinen Updater und können sich nicht selbst aktualisieren.
+3. GitHub Actions prüft die Version, baut den Installer und veröffentlicht Installer, Block Map und `latest.yml`. Die portable EXE wird nicht veröffentlicht und bleibt ein manueller Download.
+4. Installierte NSIS-Versionen prüfen beim Start auf GitHub-Updates. Ein verfügbares Update wird automatisch heruntergeladen; die Installation wartet auf „Jetzt neu starten und installieren“.
+5. Nutzer müssen zuerst eine Version ab 4.2.1 mit dem Auto-Updater installieren. Ghost-Core-Versionen vor 4.2.1 enthalten keinen Updater und können sich nicht selbst aktualisieren.
 
 Für Git-Commits muss lokal einmal Name und E-Mail gesetzt werden, falls Git danach fragt:
 
