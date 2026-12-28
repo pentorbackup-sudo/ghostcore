@@ -330,14 +330,19 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
     const orderedMessages = messages.reverse();
     const attachments = orderedMessages.filter(message => message.attachment_path);
     if (attachments.length) {
-      const { data, error } = await client.storage.from(CHAT_IMAGE_BUCKET)
-        .createSignedUrls(attachments.map(message => message.attachment_path), 3600);
-      if (error) throw new Error(error.message || "Bildanhang konnte nicht geladen werden.");
-      attachments.forEach((message, index) => {
-        const signedUrl = data?.[index]?.signedUrl;
-        if (!signedUrl) throw new Error("Für einen Bildanhang wurde kein sicherer Abruflink erstellt.");
-        message.attachment_url = signedUrl;
-      });
+      try {
+        const { data, error } = await client.storage.from(CHAT_IMAGE_BUCKET)
+          .createSignedUrls(attachments.map(message => message.attachment_path), 3600);
+        if (error) throw error;
+        const links = new Map((data || []).filter(Boolean).map(item =>
+          [item.path, item.signedUrl || item.signedURL || null]));
+        attachments.forEach(message => {
+          message.attachment_url = links.get(message.attachment_path) || null;
+          message.attachment_unavailable = !message.attachment_url;
+        });
+      } catch {
+        attachments.forEach(message => { message.attachment_unavailable = true; });
+      }
     }
     return orderedMessages;
   }
@@ -391,7 +396,12 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
       cacheControl: "3600",
       upsert: false,
     });
-    if (uploadError) throw new Error(uploadError.message || "Bild konnte nicht hochgeladen werden.");
+    if (uploadError) {
+      if (/bucket.*not found|not found.*bucket/i.test(uploadError.message || "")) {
+        throw new Error("Der Supabase-Bildspeicher fehlt. Prüfe, ob die Migration 202612270005_presence_images.sql im verwendeten Projekt angewendet wurde.");
+      }
+      throw new Error(uploadError.message || "Bild konnte nicht hochgeladen werden.");
+    }
 
     try {
       await rpc("social_send_image_message", {

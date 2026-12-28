@@ -1446,12 +1446,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.4.3 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.4.4 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.3</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.4</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -2586,6 +2586,9 @@ function friendPresenceText(presence){
   const status=presence.status==="dnd"?"Nicht stören":"Online";
   return presence.game_name?`${presence.status==="dnd"?"Nicht stören · ":""}Spielt ${presence.game_name}`:status;
 }
+function friendPresenceClass(presence){
+  return !presence?.online?"offline":presence.status==="dnd"?"dnd":"online";
+}
 function selectedOwnPresenceStatus(){
   if(socialState.profile?.presence_hidden===true) return "offline";
   return ["online","offline","dnd"].includes(socialState.profile?.presence_status)
@@ -2697,8 +2700,8 @@ function renderFriendRailContent(){
     return `<div class="friend-rail-item">
       <button class="friend-rail-main" type="button" data-rail-chat="${escapeHtml(friend.username)}">
         <span class="friend-rail-avatar">${avatarUrl}</span>
-        <span class="friend-rail-copy"><b>${escapeHtml(friend.display_name||friend.username)}</b><small>${escapeHtml(activity)}</small></span>
-        <i class="presence-dot ${presence?.status==="dnd"?"dnd":presence?.online?"online":""}" aria-label="${escapeHtml(presence?.status==="dnd"?"Nicht stören":presence?.online?"Online":"Offline")}"></i>
+        <span class="friend-rail-copy"><b>${escapeHtml(friend.display_name||friend.username)}</b><small class="presence-${friendPresenceClass(presence)}">${escapeHtml(activity)}</small></span>
+        <i class="presence-dot ${friendPresenceClass(presence)}" aria-label="${escapeHtml(activity)}"></i>
       </button>
       <div class="friend-rail-actions">
         <button class="friend-rail-action" type="button" data-rail-message="${escapeHtml(friend.username)}" aria-label="Nachricht an ${escapeHtml(friend.username)} öffnen"><i data-lucide="message-square"></i></button>
@@ -2761,7 +2764,7 @@ async function initializeSocial(){
     await window.ghostSocial.start();
     socialState.profile=await window.ghostSocial.getProfile();
     socialState.status="ready";
-    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.3");
+    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.4");
     await refreshSocialData();
     if(!socialState.refreshTimer){
       socialState.refreshTimer=setInterval(()=>refreshSocialData(),45000);
@@ -2925,7 +2928,7 @@ function renderChatWindow(){
     const reactionButtons=reactions.map(reaction=>`<button class="reaction-chip ${reaction.mine?"mine":""}" data-react="${escapeHtml(reaction.emoji)}" data-message-id="${escapeHtml(message.message_id)}" title="Reaktion umschalten">${escapeHtml(reaction.emoji)} ${Number(reaction.count)||0}</button>`).join("");
     const attachment=message.attachment_url
       ?`<img class="chat-attachment" src="${escapeHtml(message.attachment_url)}" alt="${escapeHtml(message.attachment_name||"Chat-Bild")}" loading="lazy">`
-      :"";
+      :message.attachment_unavailable?`<span class="chat-attachment-name">Bild derzeit nicht abrufbar · ${escapeHtml(message.attachment_name||"Chat-Bild")}</span>`:"";
     const time=valid?date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"";
     return `${divider}<article class="chat-message ${message.is_mine?"mine":""} ${grouped?"grouped":""}">
       ${grouped?"":`<div class="chat-message-head"><b>${escapeHtml(message.is_mine?"Du":message.sender_name)}</b></div>`}
@@ -2934,7 +2937,7 @@ function renderChatWindow(){
       <span class="chat-message-time" title="${escapeHtml(socialTime(message.created_at))}">${escapeHtml(time)}${message.is_mine&&message.read_by_friend?" · Gelesen":""}</span></div></article>`;
   }).join("");
   return `<section class="chat-window"><div class="chat-head"><button class="rail-toggle mobile-chat-back" id="mobile-chat-back" type="button" aria-label="Zurück zu Chats"><i data-lucide="arrow-left"></i></button>${friendHubAvatar(conversation)}
-    <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":escapeHtml(friendPresenceText(presenceFor(conversation.username)))}</small></div>
+    <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small class="${isDemo?"":"presence-"+friendPresenceClass(presenceFor(conversation.username))}">${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":escapeHtml(friendPresenceText(presenceFor(conversation.username)))}</small></div>
     <div class="chat-head-actions">${isDemo?'<span class="resource-sub">DEMO</span>':`<button class="icon-btn" type="button" data-report-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer melden"><i data-lucide="flag"></i></button><button class="icon-btn" type="button" data-block-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer blockieren"><i data-lucide="ban"></i></button>`}</div>
   </div><div class="chat-messages" id="chat-messages">${messages||'<div class="social-empty">Noch keine Nachrichten. Schreib die erste Nachricht.</div>'}</div>
   <form class="chat-compose" id="chat-compose"><div class="chat-compose-field">
@@ -3311,12 +3314,13 @@ async function sendSocialMessage(event){
 
 async function sendSocialImage(){
   if(!socialState.activeConversation||socialState.demoMode) return;
+  const conversationId=socialState.activeConversation;
   const button=$("#chat-attach-image");
   if(button) button.disabled=true;
   try{
-    const result=await window.ghostSocial.sendImage(socialState.activeConversation);
+    const result=await window.ghostSocial.sendImage(conversationId);
     if(!result) return;
-    await refreshSocialMessages();
+    if(socialState.activeConversation===conversationId) await refreshSocialMessages();
     toast(`Bild ${result.fileName} gesendet`,"image-check");
   }catch(error){
     toast(error.message||"Bild konnte nicht gesendet werden","triangle-alert");

@@ -1,0 +1,5 @@
+Ghost Core 4.4.4
+
+- Status-Untertexte sind online grün, offline grau und bei Nicht stören rot.
+- Chatbilder werden einzeln zugeordnet. Ein nicht abrufbares Bild blockiert den Chat nicht mehr.
+- Fehlender Supabase-Bildspeicher wird beim Upload verständlich gemeldet.

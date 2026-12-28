@@ -109,10 +109,10 @@ function friendHubAvatar(person) {
 
 function friendHubIdentity(person, subtitle = "") {
   const presence = person.relationship === "friend" && subtitle ? presenceFor(person.username) : null;
-  const dot = presence ? `<span class="hub-presence ${presence.status === "dnd" ? "dnd" : presence.online ? "online" : "offline"}"></span>` : "";
+  const dot = person.relationship === "friend" && subtitle ? `<span class="hub-presence ${friendPresenceClass(presence)}"></span>` : "";
   return `<span class="hub-person"><span class="hub-avatar-wrap">${friendHubAvatar(person)}${dot}</span><span class="hub-person-copy">
     <b>${escapeHtml(person.display_name || person.username)}</b>
-    ${subtitle ? `<small>${escapeHtml(subtitle)}</small>` : ""}
+    ${subtitle ? `<small class="${person.relationship === "friend" ? "presence-"+friendPresenceClass(presence) : ""}">${escapeHtml(subtitle)}</small>` : ""}
   </span></span>`;
 }
 

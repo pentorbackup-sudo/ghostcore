@@ -206,6 +206,9 @@
 .chat-head { height: 66px; padding: 0 18px; background: #15111e; backdrop-filter: none; border-color: #30273b; }
 .chat-head-copy b { font-size: 14px; }
 .chat-head-copy small { font-size: 11px; }
+.friend-rail-copy .presence-online,.hub-person-copy .presence-online,.chat-head-copy .presence-online { color:#65d99a; }
+.friend-rail-copy .presence-dnd,.hub-person-copy .presence-dnd,.chat-head-copy .presence-dnd { color:#ff687a; }
+.friend-rail-copy .presence-offline,.hub-person-copy .presence-offline,.chat-head-copy .presence-offline { color:#9b98a5; }
 .chat-head-actions .icon-btn { background: transparent; border-color: transparent; color: var(--muted); }
 .chat-head-actions .icon-btn:hover { background: #282031; color: var(--text); }
 .chat-messages { padding: 18px clamp(14px, 3vw, 36px); gap: 8px; background: #100e17; }
