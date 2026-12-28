@@ -1703,6 +1703,8 @@ ipcMain.handle("social:send-image", async (event, conversationId) => {
   if (selection.canceled) return null;
   return socialServiceForEvent(event).sendImage(conversationId, selection.filePaths[0]);
 });
+ipcMain.handle("social:send-image-data", (event, conversationId, bytes, name) =>
+  socialServiceForEvent(event).sendImageData(conversationId, bytes, name));
 ipcMain.handle("social:current-game", event => socialServiceForEvent(event).getCurrentGame());
 ipcMain.handle("social:invite-game", (event, username) =>
   socialServiceForEvent(event).inviteToGame(username));

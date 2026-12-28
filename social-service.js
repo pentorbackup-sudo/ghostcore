@@ -359,7 +359,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
   }
 
   async function sendImage(conversationId, filePath) {
-    const id = requireConversationId(conversationId);
+    requireConversationId(conversationId);
     if (typeof filePath !== "string" || !path.isAbsolute(filePath)) {
       throw new Error("Ungültige Bilddatei.");
     }
@@ -368,6 +368,15 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
       throw new Error("Bilder müssen größer als 0 Byte und höchstens 5 MB groß sein.");
     }
     const buffer = await fs.promises.readFile(filePath);
+    return sendImageData(conversationId, buffer, path.basename(filePath));
+  }
+
+  async function sendImageData(conversationId, bytes, originalName) {
+    const id = requireConversationId(conversationId);
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > CHAT_IMAGE_LIMIT) {
+      throw new Error("Bilder müssen größer als 0 Byte und höchstens 5 MB groß sein.");
+    }
+    const buffer = Buffer.from(bytes);
     const imageTypes = [
       {
         mime: "image/png",
@@ -388,7 +397,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
     const userId = sessionData.session?.user?.id;
     if (typeof userId !== "string") throw new Error("Bitte verbinde zuerst dein Discord-Konto.");
 
-    const rawName = path.basename(filePath).replace(/[\u0000-\u001f\u007f]/g, "").trim();
+    const rawName = path.win32.basename(path.basename(String(originalName || ""))).replace(/[\u0000-\u001f\u007f]/g, "").trim();
     const fileName = Array.from(rawName || `bild.${imageType.extension}`).slice(0, 128).join("");
     const objectPath = `${id}/${userId}/${crypto.randomUUID()}.${imageType.extension}`;
     const { error: uploadError } = await client.storage.from(CHAT_IMAGE_BUCKET).upload(objectPath, buffer, {
@@ -527,6 +536,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
     listMessages,
     sendMessage,
     sendImage,
+    sendImageData,
     getCurrentGame,
     inviteToGame,
     toggleReaction,

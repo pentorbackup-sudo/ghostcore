@@ -123,6 +123,8 @@ contextBridge.exposeInMainWorld("ghostSocial", {
   listMessages: conversationId => ipcRenderer.invoke("social:list-messages", conversationId),
   sendMessage: (conversationId, body) => ipcRenderer.invoke("social:send-message", conversationId, body),
   sendImage: conversationId => ipcRenderer.invoke("social:send-image", conversationId),
+  sendImageData: (conversationId, bytes, name) =>
+    ipcRenderer.invoke("social:send-image-data", conversationId, bytes, name),
   getCurrentGame: () => ipcRenderer.invoke("social:current-game"),
   inviteToGame: username => ipcRenderer.invoke("social:invite-game", username),
   toggleReaction: (messageId, conversationId, emoji) =>

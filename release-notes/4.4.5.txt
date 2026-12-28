@@ -1,0 +1,7 @@
+Ghost Core 4.4.5
+
+- Bilder lassen sich auswählen, in den Chat ziehen oder als Screenshot einfügen.
+- Vorschau und Entfernen vor dem Senden unterstützen mehrere Bilder.
+- Vom Browser lesbare weitere Bildformate werden bei Bedarf als PNG umgewandelt.
+- Chatnachrichten unterstützen mehrere Zeilen mit Umschalt+Enter.
+- Schnelle Emoji-Reaktionen stehen direkt an Nachrichten zur Verfügung.

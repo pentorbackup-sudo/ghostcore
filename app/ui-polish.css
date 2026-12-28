@@ -229,6 +229,19 @@
 .reaction-add { width: 22px; height: 20px; padding: 0; border: 0; background: transparent; font-size: 15px; opacity: 0; }
 .chat-message:hover .reaction-add, .chat-message:focus-within .reaction-add { opacity: 1; }
 .chat-compose { padding: 12px 16px 16px; background: #100e17; border: 0; }
+.chat-compose { flex-direction:column; align-items:stretch; }
+.chat-draft-images { display:flex; flex-wrap:wrap; gap:8px; }
+.chat-draft-images[hidden],#chat-image-input[hidden] { display:none; }
+.chat-draft-image { position:relative; display:grid; gap:4px; width:104px; padding:5px; border:1px solid #443750; border-radius:9px; background:#20192b; }
+.chat-draft-image img { width:92px; height:65px; object-fit:cover; border-radius:6px; }
+.chat-draft-image span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; color:#bdb2ca; }
+.chat-draft-image button { position:absolute; top:7px; right:7px; width:21px; height:21px; border:0; border-radius:50%; background:#17111f; color:white; cursor:pointer; }
+.chat-drop-active .chat-compose-field { border-color:#a47aff; box-shadow:0 0 0 2px #7952bd55; }
+.chat-message { position:relative; }
+.chat-quick-reactions { position:absolute; top:-17px; right:8px; z-index:2; display:none; gap:3px; padding:3px; border:1px solid #443750; border-radius:9px; background:#211a2d; }
+.chat-message:hover .chat-quick-reactions,.chat-message:focus-within .chat-quick-reactions { display:flex; }
+.chat-quick-reactions button { padding:3px 5px; border:0; background:transparent; border-radius:5px; cursor:pointer; }
+.chat-quick-reactions button:hover { background:#413151; }
 .chat-compose-field {
   display: flex; align-items: center; gap: 5px; width: 100%; padding: 5px 6px;
   border: 1px solid #3b2e49; border-radius: 13px; background: #191420;
@@ -238,6 +251,12 @@
   height: 34px; min-width: 0; padding: 0 5px; background: transparent; border: 0; border-radius: 0;
   font-size: 13px; outline: none; box-shadow: none;
 }
+.chat-compose .chat-compose-field textarea {
+  flex:1; min-width:0; min-height:34px; max-height:120px; resize:none; padding:7px 5px;
+  background:transparent; border:0; color:var(--text); font:inherit; font-size:13px;
+  outline:none; box-shadow:none; line-height:20px;
+}
+.chat-message-body { white-space:pre-wrap; overflow-wrap:anywhere; }
 .chat-tool, .chat-send {
   display: grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: 9px;
 }

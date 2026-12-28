@@ -59,3 +59,10 @@ test("Fehlender Bildspeicher wird verständlich gemeldet",async t=>{
   const {service}=fixture({uploadError:{message:"Bucket not found"}});
   await assert.rejects(service.sendImage(chat,imageFile(t)),/202612270005_presence_images/);
 });
+test("Zwischenablage-Daten nutzen denselben Bildupload",async()=>{
+  const {service,calls}=fixture();
+  const bytes=new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1]);
+  assert.equal((await service.sendImageData(chat,bytes,"Screenshot.png")).fileName,"Screenshot.png");
+  assert.ok(calls.some(c=>c[0]==="upload"));
+  await assert.rejects(service.sendImageData(chat,new Uint8Array([1,2,3]),"x.png"),/Bild/);
+});

@@ -1446,12 +1446,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.4.4 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.4.5 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.4</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.5</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -1594,6 +1594,7 @@
 </div>
 
 <script src="./social-emojis.js"></script>
+<script src="./chat-attachments.js"></script>
 <script src="./ui-polish.js"></script>
 <script src="./notification-center.js"></script>
 <script src="./command-playtime.js"></script>
@@ -2764,7 +2765,7 @@ async function initializeSocial(){
     await window.ghostSocial.start();
     socialState.profile=await window.ghostSocial.getProfile();
     socialState.status="ready";
-    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.4");
+    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.5");
     await refreshSocialData();
     if(!socialState.refreshTimer){
       socialState.refreshTimer=setInterval(()=>refreshSocialData(),45000);
@@ -2931,6 +2932,8 @@ function renderChatWindow(){
       :message.attachment_unavailable?`<span class="chat-attachment-name">Bild derzeit nicht abrufbar · ${escapeHtml(message.attachment_name||"Chat-Bild")}</span>`:"";
     const time=valid?date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"";
     return `${divider}<article class="chat-message ${message.is_mine?"mine":""} ${grouped?"grouped":""}">
+      <div class="chat-quick-reactions" aria-label="Schnelle Reaktionen">${["👍","❤️","😂"].map(emoji=>
+        `<button type="button" data-react="${emoji}" data-message-id="${escapeHtml(message.message_id)}" title="Mit ${emoji} reagieren">${emoji}</button>`).join("")}</div>
       ${grouped?"":`<div class="chat-message-head"><b>${escapeHtml(message.is_mine?"Du":message.sender_name)}</b></div>`}
       <div class="chat-message-body">${escapeHtml(message.body)}</div>${attachment}
       <div class="chat-message-foot">${reactionButtons}<button class="reaction-chip reaction-add" type="button" data-open-reactions="${escapeHtml(message.message_id)}" aria-label="Emoji-Reaktion hinzufügen" aria-expanded="false">＋</button>
@@ -2940,10 +2943,13 @@ function renderChatWindow(){
     <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small class="${isDemo?"":"presence-"+friendPresenceClass(presenceFor(conversation.username))}">${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":escapeHtml(friendPresenceText(presenceFor(conversation.username)))}</small></div>
     <div class="chat-head-actions">${isDemo?'<span class="resource-sub">DEMO</span>':`<button class="icon-btn" type="button" data-report-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer melden"><i data-lucide="flag"></i></button><button class="icon-btn" type="button" data-block-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer blockieren"><i data-lucide="ban"></i></button>`}</div>
   </div><div class="chat-messages" id="chat-messages">${messages||'<div class="social-empty">Noch keine Nachrichten. Schreib die erste Nachricht.</div>'}</div>
-  <form class="chat-compose" id="chat-compose"><div class="chat-compose-field">
+  <form class="chat-compose" id="chat-compose">
+  <div id="chat-draft-images" class="chat-draft-images" hidden></div>
+  <input id="chat-image-input" type="file" accept="image/*,.bmp,.avif,.svg,.tif,.tiff,.heic,.heif,.ico" multiple hidden>
+  <div class="chat-compose-field">
     <button class="chat-tool" id="chat-emoji" type="button" aria-label="Emoji auswählen" aria-expanded="false" title="Emoji auswählen"><i data-lucide="smile"></i></button>
-    <input id="chat-message-input" maxlength="2000" autocomplete="off" placeholder="Nachricht schreiben …" aria-label="Nachricht">
-    <button class="chat-tool" id="chat-attach-image" type="button" aria-label="Bild anhängen" title="${isDemo?"Im Demo-Chat nicht verfügbar":"Bild anhängen"}" ${isDemo?"disabled":""}><i data-lucide="image-plus"></i></button>
+    <textarea id="chat-message-input" rows="1" maxlength="2000" autocomplete="off" placeholder="Nachricht schreiben …" aria-label="Nachricht"></textarea>
+    <button class="chat-tool" id="chat-attach-image" type="button" aria-label="Bilder anhängen" title="${isDemo?"Im Demo-Chat nicht verfügbar":"Bilder anhängen oder einfügen"}" ${isDemo?"disabled":""}><i data-lucide="image-plus"></i></button>
     <button class="chat-send" type="submit" aria-label="Nachricht senden" title="Senden"><i data-lucide="send"></i></button>
   </div></form></section>`;
 }
@@ -3274,11 +3280,68 @@ async function reportSocialUser(username){
   }catch(error){toast(error.message||"Meldung konnte nicht gesendet werden","triangle-alert")}
 }
 
+const chatSendingConversations=new Set();
+function renderChatAttachmentTray(){
+  const tray=$("#chat-draft-images"),id=socialState.activeConversation;
+  if(!tray||!id)return;
+  const images=window.GhostChatAttachments;
+  tray.innerHTML=images.markup(id);
+  tray.hidden=!images.list(id).length;
+  tray.querySelectorAll("[data-remove-chat-image]").forEach(button=>button.onclick=()=>{
+    images.remove(id,button.dataset.removeChatImage);renderChatAttachmentTray();
+  });
+  const submit=$("#chat-compose button[type=submit]");
+  if(submit)submit.disabled=chatSendingConversations.has(id)||images.isPreparing(id);
+}
+function bindChatAttachments(){
+  const form=$("#chat-compose"),chat=form?.closest(".chat-window"),picker=$("#chat-image-input");
+  if(!chat||!picker)return;
+  const input=$("#chat-message-input");
+  const resize=()=>{if(input){input.style.height="auto";input.style.height=Math.min(120,Math.max(34,input.scrollHeight))+"px";}};
+  input?.addEventListener("input",resize);
+  input?.addEventListener("keydown",event=>{
+    if(event.key==="Enter"&&!event.shiftKey&&!event.isComposing){
+      event.preventDefault();form.requestSubmit();
+    }
+  });
+  resize();
+  const add=files=>{
+    const id=socialState.activeConversation;
+    if(!id||socialState.demoMode)return;
+    void window.GhostChatAttachments.add(id,files,
+      ()=>{if(socialState.activeConversation===id)renderChatAttachmentTray();},
+      message=>toast(message,"triangle-alert"));
+  };
+  $("#chat-attach-image")?.addEventListener("click",()=>picker.click());
+  picker.addEventListener("change",()=>{
+    const files=Array.from(picker.files||[]);picker.value="";add(files);
+  });
+  chat.addEventListener("paste",event=>{
+    const files=Array.from(event.clipboardData?.files||[]).filter(window.GhostChatAttachments.isImage);
+    if(files.length&&!socialState.demoMode){event.preventDefault();add(files);}
+  });
+  chat.addEventListener("dragover",event=>{
+    if(!socialState.demoMode&&Array.from(event.dataTransfer?.types||[]).includes("Files")){
+      event.preventDefault();chat.classList.add("chat-drop-active");
+    }
+  });
+  chat.addEventListener("dragleave",event=>{
+    if(!chat.contains(event.relatedTarget))chat.classList.remove("chat-drop-active");
+  });
+  chat.addEventListener("drop",event=>{
+    chat.classList.remove("chat-drop-active");
+    const files=Array.from(event.dataTransfer?.files||[]).filter(window.GhostChatAttachments.isImage);
+    if(files.length&&!socialState.demoMode){event.preventDefault();add(files);}
+  });
+  renderChatAttachmentTray();
+}
 async function sendSocialMessage(event){
   event.preventDefault();
   const input=$("#chat-message-input");
   const body=input?.value||"";
-  if(!body.trim()||!socialState.activeConversation) return;
+  const id=socialState.activeConversation,images=window.GhostChatAttachments;
+  const attachments=id?images.list(id).slice():[];
+  if(!id||(!body.trim()&&!attachments.length)||chatSendingConversations.has(id)||images.isPreparing(id)) return;
   const button=event.submitter;
   if(button) button.disabled=true;
   if(socialState.demoMode&&socialState.activeConversation===DEMO_CONVERSATION_ID){
@@ -3304,12 +3367,28 @@ async function sendSocialMessage(event){
     },650);
     return;
   }
+  chatSendingConversations.add(id);
+  let sent=false;
   try{
-    await window.ghostSocial.sendMessage(socialState.activeConversation,body);
-    input.value="";
-    await refreshSocialMessages();
+    if(body.trim()){
+      await window.ghostSocial.sendMessage(id,body);
+      sent=true;
+      if(socialState.activeConversation===id&&input?.value===body)input.value="";
+    }
+    for(const image of attachments){
+      await window.ghostSocial.sendImageData(id,image.bytes,image.name);
+      sent=true;images.remove(id,image.key);
+      if(socialState.activeConversation===id)renderChatAttachmentTray();
+    }
   }catch(error){toast(error.message||"Nachricht konnte nicht gesendet werden","triangle-alert")}
-  finally{if(button) button.disabled=false}
+  finally{
+    chatSendingConversations.delete(id);
+    if(socialState.activeConversation===id){
+      renderChatAttachmentTray();
+      if(sent)await refreshSocialMessages();
+    }
+    if(button)button.disabled=false;
+  }
 }
 
 async function sendSocialImage(){
@@ -6979,7 +7058,7 @@ function bind(id){
     document.querySelectorAll("[data-invite-game]").forEach(button=>
       button.onclick=()=>inviteFriendToGame(button.dataset.inviteGame));
     $("#chat-compose")?.addEventListener("submit",sendSocialMessage);
-    $("#chat-attach-image")?.addEventListener("click",sendSocialImage);
+    bindChatAttachments();
     $("#chat-emoji")?.addEventListener("click",event=>openSocialEmojiPicker(event.currentTarget,"compose"));
     document.querySelectorAll("[data-open-reactions]").forEach(button=>button.onclick=()=>{
       openSocialEmojiPicker(button,"reaction",button.dataset.openReactions);
