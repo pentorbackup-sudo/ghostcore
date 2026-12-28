@@ -1,0 +1,6 @@
+Ghost Core 4.4.1
+
+- Neue breite Spielbanner und vollständig lesbare Titel im Game Hub.
+- Offizielle Bilder für Rocket League und Roblox sind lokal enthalten.
+- Der Scan zeigt Datenlesen, Auswertung und Ergebnisvorbereitung als Schritte.
+- Das Dashboard zeigt den Scanabschluss ohne großen System-Score.

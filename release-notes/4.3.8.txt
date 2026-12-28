@@ -1,0 +1,5 @@
+Ghost Core 4.3.8
+
+- Überarbeitetes Internet-Design mit klareren Karten und Tabs.
+- Größeres Diagramm mit dynamischer Skala und farbiger Legende.
+- Einzelne Messpunkte und Messlücken werden dargestellt.

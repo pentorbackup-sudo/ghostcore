@@ -1,0 +1,7 @@
+Ghost Core 4.4.3
+
+- Autostart lädt nach der Anmeldung im Hintergrund und nutzt die geladene Liste beim Seitenwechsel.
+- Eine unlesbare lokale Sicherung blockiert nicht mehr die Anzeige der Autostart-Einträge.
+- Neue Grafikkarten-Seite mit Windows-Hardwareerkennung und Treiberversionen.
+- Windows-Grafikpräferenzen pro lokaler Spiel-EXE lassen sich setzen und aus der Sicherung wiederherstellen.
+- Die Ergebnisanzeige misst die Dauer beim Anwenden und Prüfen von Tweaks.

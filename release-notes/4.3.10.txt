@@ -1,0 +1,5 @@
+Ghost Core 4.3.10
+
+- Command Center mit Schnellzugriffen.
+- Game Hub mit lokal erfasster Spielzeit und Sortierung.
+- Schließen minimiert Ghost Core in den Windows-Infobereich.

@@ -9,13 +9,14 @@ test("update prepares shutdown before installing and starts only once", async ()
     pause: async () => calls.push("pause"),
     prepareForQuit: async () => calls.push("shutdown"),
     setCloseAllowed: value => calls.push("close:" + value),
+    closeWindow: () => calls.push("window closed"),
     install: () => calls.push("install"),
     onError: error => calls.push(error.message),
   });
   const first = updater.start();
   assert.equal(updater.start(), first);
   assert.equal(await first, true);
-  assert.deepEqual(calls, ["installing", "pause", "shutdown", "close:true", "install"]);
+  assert.deepEqual(calls, ["installing", "pause", "shutdown", "close:true", "window closed", "install"]);
 });
 
 test("failed preparation leaves the updater open and permits retry", async () => {

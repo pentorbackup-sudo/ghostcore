@@ -1,0 +1,6 @@
+Ghost Core 4.3.12
+
+- Korrigiert das Lesen älterer Energie-Backups mit vorzeichenbehafteten 32-Bit-Werten.
+- Neue Energie-Backups verwenden vorzeichenlose Werte.
+- Tweak-Liste und Snapshots unterstützen das bisherige Format.
+- Ungültige Backups werden weiterhin abgelehnt und bleiben unverändert.

@@ -1,9 +1,12 @@
-const { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerMonitor, safeStorage, shell, Tray } = require("electron");
+const { createPlaytimeTracker } = require("./playtime-service");
+const { createGameDnaService } = require("./game-dna-service");
 const { createClient } = require("@supabase/supabase-js");
 const WebSocket = require("ws");
 const { autoUpdater } = require("electron-updater");
 const { execFile } = require("child_process");
 const { createGameLibrary } = require("./game-library");
+const { createGpuService } = require("./gpu-service");
 const { createGameModeService } = require("./game-mode-service");
 const { createTweakService } = require("./tweak-service");
 const { createMaintenanceService } = require("./maintenance-service");
@@ -28,6 +31,7 @@ let mainWindow;
 let updateWindow;
 let systemScanInFlight;
 let gameLibrary;
+let gpuService;
 let gameModeService;
 let tweakService;
 let maintenanceService;
@@ -35,6 +39,8 @@ let networkService;
 let driverService;
 let windowsManagementService;
 let socialService;
+let playtimeTracker=null, tray=null, quitting=false, trayHintShown=false;
+let gameDnaService=null;
 let shutdownPromise;
 let shutdownComplete = false;
 let updateInstallInProgress = false;
@@ -1124,6 +1130,48 @@ function getSupabase() {
 }
 
 const APP_ICON_PATH = path.join(__dirname, "app", "assets", "icon.ico");
+function showMainWindow(){
+  if(!mainWindow||mainWindow.isDestroyed()) return;
+  if(mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();mainWindow.focus();
+}
+function createTray(){
+  if(tray) return tray;
+  try{
+    let image=nativeImage.createFromPath(APP_ICON_PATH);
+    if(image.isEmpty()) image=nativeImage.createFromPath(path.join(__dirname,"app","assets","ghost-core-icon.png"));
+    if(image.isEmpty()) throw new Error("Das Ghost-Core-Symbol konnte nicht geladen werden.");
+    tray=new Tray(image);
+    tray.setToolTip("Ghost Core");
+    tray.setContextMenu(Menu.buildFromTemplate([
+      {label:"Ghost Core öffnen",click:showMainWindow},
+      {type:"separator"},
+      {label:"Ghost Core beenden",click:()=>app.quit()},
+    ]));
+    tray.on("double-click",showMainWindow);
+    tray.on("click",showMainWindow);
+  }catch(error){console.error("Ghost Core: Infobereich nicht verfügbar:",error.message);tray=null;}
+  return tray;
+}
+const activeDesktopNotifications=new Set();
+ipcMain.on("notifications:show",(_event,item)=>{
+  if(!Notification.isSupported()||!item||typeof item.title!=="string"||typeof item.body!=="string") return;
+  const notification=new Notification({
+    title:item.title.slice(0,100),body:item.body.slice(0,240),icon:APP_ICON_PATH,
+  });
+  activeDesktopNotifications.add(notification);
+  const release=()=>activeDesktopNotifications.delete(notification);
+  notification.on("close",release);
+  notification.on("failed",release);
+  notification.on("click",()=>{
+    release();
+    if(!mainWindow||mainWindow.isDestroyed()) return;
+    if(mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show(); mainWindow.focus();
+    mainWindow.webContents.send("notifications:open",item.target||null);
+  });
+  notification.show();
+});
 
 function createWindow() {
   const win = mainWindow = new BrowserWindow({
@@ -1132,7 +1180,23 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, "app", "index.html"));
+  createTray();
   win.once("ready-to-show", () => win.show());
+  win.on("close",event=>{
+    if(quitting||updateInstallInProgress) return;
+    event.preventDefault();
+    if(!tray){win.minimize();return;}
+    win.hide();
+    if(!trayHintShown&&Notification.isSupported()){
+      trayHintShown=true;
+      const hint=new Notification({title:"Ghost Core läuft im Hintergrund",body:"Über das Symbol im Infobereich kannst du Ghost Core wieder öffnen oder beenden.",icon:APP_ICON_PATH});
+      activeDesktopNotifications.add(hint);
+      hint.on("close",()=>activeDesktopNotifications.delete(hint));
+      hint.on("failed",()=>activeDesktopNotifications.delete(hint));
+      hint.on("click",()=>{activeDesktopNotifications.delete(hint);showMainWindow();});
+      hint.show();
+    }
+  });
   win.webContents.once("destroyed", () => cancelAuthorization(win.webContents.id));
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith("https://")) shell.openExternal(url);
@@ -1206,13 +1270,27 @@ function showUpdaterError(error) {
 function prepareForQuit() {
   if (!shutdownPromise) {
     shutdownPromise = (async () => {
+      playtimeTracker?.stop();
+      gameDnaService?.stop();
       for (const [label, stop] of [
         ["sozialer Dienst", () => socialService?.stop()],
         ["Game Mode", () => gameModeService?.shutdown()],
         ["Netzwerkdienst", () => networkService?.shutdown()],
       ]) {
         try {
-          await stop();
+          if (label === "sozialer Dienst") {
+            // Closing the chat connection may wait on the network. Do not hold
+            // the update window open indefinitely while it disconnects.
+            let timer;
+            try {
+              await Promise.race([
+                Promise.resolve().then(stop),
+                new Promise(resolve => { timer = setTimeout(resolve, 3000); }),
+              ]);
+            } finally { clearTimeout(timer); }
+          } else {
+            await stop();
+          }
         } catch (error) {
           console.error(`Ghost Core: ${label} konnte nicht sauber beendet werden:`, error.message);
         }
@@ -1233,6 +1311,9 @@ const updateInstaller = createUpdateInstaller({
   pause: () => new Promise(resolve => setTimeout(resolve, 400)),
   prepareForQuit,
   setCloseAllowed: allowed => { allowUpdateWindowClose = allowed; },
+  closeWindow: () => {
+    if (updateWindow && !updateWindow.isDestroyed()) updateWindow.close();
+  },
   install: () => autoUpdater.quitAndInstall(true, true),
   onError: error => {
     updateInstallInProgress = false;
@@ -1464,7 +1545,12 @@ async function syncProfile(client, user, discordId, providerToken = null) {
   const username = usernameValue
     ? normalizeDiscordUsername(usernameValue)
     : fallbackGhostCoreUsername(discordId);
-  const displayNameValue = info.full_name || info.global_name || info.name || discordProfile?.global_name || discordProfile?.username || username;
+  let savedDisplayName = null;
+  if (!providerToken && !info.global_name) {
+    const { data: saved } = await client.from("profiles").select("display_name").eq("id", user.id).maybeSingle();
+    savedDisplayName = saved?.display_name || null;
+  }
+  const displayNameValue = discordProfile?.global_name || info.global_name || savedDisplayName || info.full_name || info.name || discordProfile?.username || username;
   const displayName = (typeof displayNameValue === "string" ? displayNameValue : username).trim().slice(0, 48) || username;
   const avatarUrl = info.avatar_url || info.picture || (discordProfile?.avatar
     ? `https://cdn.discordapp.com/avatars/${discordId}/${discordProfile.avatar}.png?size=128`
@@ -1522,8 +1608,13 @@ ipcMain.handle("discord:get-profile", () => currentProfile());
 ipcMain.handle("system:dashboard-state", event => dashboardStateForEvent(event));
 ipcMain.handle("system:scan", event => scanWindowsSystem(event.sender));
 ipcMain.handle("games:list", event => gameLibraryForEvent(event).list());
+  ipcMain.handle("gpu:hardware", event => { gameLibraryForEvent(event); return gpuService.hardware(); });
+  ipcMain.handle("gpu:profile", (event, id) => { gameLibraryForEvent(event); return gpuService.profile(id); });
+  ipcMain.handle("gpu:apply", (event, id, preference) => { gameLibraryForEvent(event); return gpuService.apply(id, preference); });
+  ipcMain.handle("gpu:restore", (event, id) => { gameLibraryForEvent(event); return gpuService.restore(id); });
 ipcMain.handle("games:recent", event => gameLibraryForEvent(event).recent());
 ipcMain.handle("games:icon", (event, gameId) => gameLibraryForEvent(event).getIcon(gameId));
+ipcMain.handle("games:artwork", (event, gameId) => gameLibraryForEvent(event).getArtwork(gameId));
 ipcMain.handle("games:add", async event => {
   const library = gameLibraryForEvent(event);
   const added = await library.add(BrowserWindow.fromWebContents(event.sender));
@@ -1683,10 +1774,44 @@ ipcMain.on("win:toggle-maximize", event => {
   win.isMaximized() ? win.unmaximize() : win.maximize();
 });
 ipcMain.on("win:close", event => BrowserWindow.fromWebContents(event.sender)?.close());
+ipcMain.handle("playtime:snapshot",()=>playtimeTracker?.snapshot()||{games:[],totalMs:0,todayMs:0,activeName:null});
+async function getGameDna(gameId) {
+  if (!gameLibrary || !gameDnaService) throw new Error("Game DNA ist noch nicht bereit.");
+  const { game, settings } = await gameLibrary.openSettings(gameId);
+  const playtime = playtimeTracker?.snapshot().games.find(item =>
+    item.name.trim().toLocaleLowerCase("de-DE") === game.name.trim().toLocaleLowerCase("de-DE")) || null;
+  const { summarizeSettings } = require("./game-dna-service");
+  return { game: { id: game.id, name: game.name, launcher: game.launcher },
+    settings: summarizeSettings(settings), playtime, ...gameDnaService.getProfile(game.id) };
+}
+ipcMain.handle("dna:get", (_event, gameId) => getGameDna(gameId));
+ipcMain.handle("dna:notes", async (_event, gameId, notes) => {
+  await getGameDna(gameId);
+  gameDnaService.saveNotes(gameId, notes);
+  return getGameDna(gameId);
+});
+
+const primaryInstance=app.requestSingleInstanceLock();
+if(!primaryInstance) app.quit();
+app.on("second-instance",()=>{
+  if(mainWindow) showMainWindow();
+  else if(updateWindow&&!updateWindow.isDestroyed()){updateWindow.show();updateWindow.focus();}
+});
 
 app.whenReady().then(() => {
+  if(!primaryInstance) return;
   app.setAppUserModelId("com.ghostcore.app");
+  playtimeTracker=createPlaytimeTracker({filePath:path.join(app.getPath("userData"),"playtime.json")});
+  gameDnaService=createGameDnaService({filePath:path.join(app.getPath("userData"),"game-dna.json")});
+  const playtimeCheckpoint=setInterval(()=>{playtimeTracker?.checkpoint();gameDnaService?.checkpoint();},15000);
+  playtimeCheckpoint.unref();
+  powerMonitor.on("suspend",()=>{playtimeTracker?.suspend();gameDnaService?.suspend();});
+  powerMonitor.on("resume",()=>{playtimeTracker?.resume();gameDnaService?.resume();});
   gameLibrary = createGameLibrary({ app, dialog, shell, nativeImage });
+  gpuService = createGpuService({
+    filePath: path.join(app.getPath("userData"), "gpu-preferences.json"),
+    getGame: async id => (await gameLibrary.openSettings(id)).game,
+  });
   tweakService = createTweakService({ app });
   maintenanceService = createMaintenanceService({ app });
   networkService = createNetworkService({ app });
@@ -1700,6 +1825,13 @@ app.whenReady().then(() => {
     dialog,
     getWindow: () => mainWindow,
     getGameLibrary: requireGameLibrary,
+    onDetectedGameChanged: (game, identity) => {
+      playtimeTracker?.setGame(game?.name);
+      const sessionId=gameDnaService?.setGame(identity);
+      if (identity && sessionId) void gameLibrary.openSettings(identity.id).then(({settings}) =>
+        gameDnaService?.attachSettings(identity.id,sessionId,settings)).catch(() => {});
+      socialService?.notifyGameChanged();
+    },
   });
   gameModeService.init().catch(error =>
     console.error("Ghost Core: Game Mode konnte nicht initialisiert werden:", error.message));
@@ -1707,10 +1839,12 @@ app.whenReady().then(() => {
     getClient: getSupabase,
     getWindow: () => mainWindow,
     getGameLibrary: requireGameLibrary,
+    getDetectedGame: () => gameModeService?.getDetectedGame(),
   });
   configureAutoUpdates();
 });
 app.on("before-quit", event => {
+  quitting=true;
   allowUpdateWindowClose = true;
   if (shutdownComplete) return;
   event.preventDefault();

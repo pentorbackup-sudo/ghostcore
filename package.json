@@ -1,7 +1,7 @@
 {
   "name": "ghost-core",
   "productName": "Ghost Core",
-  "version": "4.3.2",
+  "version": "4.4.3",
   "description": "Ghost Core – Windows System-Tweak- und Scan-App",
   "main": "main.js",
   "scripts": {
@@ -16,7 +16,10 @@
     "files": [
       "main.js",
       "game-library.js",
+      "gpu-service.js",
       "game-mode-service.js",
+      "playtime-service.js",
+      "game-dna-service.js",
       "tweak-service.js",
       "tweak-catalog.js",
       "driver-service.js",

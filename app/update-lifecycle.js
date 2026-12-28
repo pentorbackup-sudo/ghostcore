@@ -1,5 +1,5 @@
 // Coordinates the existing updater with the application's shutdown sequence.
-function createUpdateInstaller({ publishInstalling, prepareForQuit, install, setCloseAllowed, onError, pause = () => Promise.resolve() }) {
+function createUpdateInstaller({ publishInstalling, prepareForQuit, install, setCloseAllowed, closeWindow = () => {}, onError, pause = () => Promise.resolve() }) {
   let pending = null;
   return {
     start() {
@@ -9,6 +9,7 @@ function createUpdateInstaller({ publishInstalling, prepareForQuit, install, set
         await pause();
         await prepareForQuit();
         setCloseAllowed(true);
+        closeWindow();
         install();
         return true;
       }).catch(error => {

@@ -274,3 +274,22 @@ Der Bereich **PC Tweaks → Übersicht** (`app/index.html`, `tweak-service.js`, 
 | `supabase/migrations/202612260002_access_grants.sql` | Freigabetabelle, Hook, Zugriffsfunktion und geschützte RLS-Regeln |
 | `supabase/migrations/202612260003_social_features.sql` | Freundschaften, private Chats, Reaktionen, Blockieren, Meldungen und Präsenz mit RLS |
 | `supabase/migrations/202612270005_presence_images.sql` | Manuelle Präsenzstatus, private Chat-Bilder und Storage-Zugriffsregeln |
+## Ghost Core 4.3.3 – Freundesuche
+
+Die Suche verwendet den sichtbaren Discord-Anzeigenamen, beispielsweise „Rolex AZ“. Bei mehreren Treffern mit gleichem Anzeigenamen zeigt die Ergebnisliste zusätzlich den Discord-Benutzernamen zur Unterscheidung.
+
+Für die Online-Datenbank die Datei `supabase/migrations/202612270006_discord_display_name_search.sql` im Supabase-Projekt über den **SQL Editor** ausführen. Alternativ die Migration mit dem bereits mit dem Projekt verbundenen Supabase-CLI anwenden. Anschließend sollten beide Konten einmal mit Discord angemeldet werden, damit ihre Anzeigenamen synchronisiert sind. Die Suche liefert nur bereits freigegebene Konten.
+
+Für automatische Updates den Windows-Installer verwenden. Die portable Ausgabe nutzt diesen Installationsablauf nicht. Eine ältere installierte Version kann Änderungen am eigenen Updater erst nach Installation einer neueren Version nutzen.
+
+## Ghost Core 4.3.4 – Chat und Emojis
+
+Die Emoji-Auswahl bietet Kategorien, Suche und zuletzt verwendete Emojis. Über das Plus an einer Nachricht lassen sich 31 Reaktionen auswählen.
+
+Für die zusätzlichen Reaktionen muss `supabase/migrations/202612270007_more_chat_reactions.sql` im Supabase SQL Editor ausgeführt werden. Die vorherigen Migrationen müssen bereits angewendet sein. Emojis in normalen Nachrichten funktionieren unabhängig von dieser Migration.
+
+## Ghost Core 4.3.5 – Präsenz
+
+Ghost Core meldet erkannte Spiele bei Änderungen an die Präsenz. Die Freundesliste reagiert auf Echtzeitereignisse und fragt zusätzlich alle 15 Sekunden nach. Online und „Nicht stören“ zeigen bei freigegebener Spielaktivität den Spielnamen. Offline und „Online-Status verbergen“ unterdrücken ihn. Bei einem Verbindungsabbruch gilt serverseitig weiterhin die 90-Sekunden-Frist für alte Präsenzdaten.
+
+Die Migration `supabase/migrations/202612270008_default_game_activity.sql` aktiviert die Spielaktivität als Standard für neue Profile. Bestehende Einstellungen bleiben erhalten. Bestehende Nutzer können **Einstellungen → Spielaktivität automatisch teilen** aktivieren und speichern.

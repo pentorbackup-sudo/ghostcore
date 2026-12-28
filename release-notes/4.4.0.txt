@@ -1,0 +1,6 @@
+Ghost Core 4.4.0
+
+- Game DNA im Game Hub mit eigenen Profilen und Notizen.
+- Neue erkannte Spielsitzungen erhalten lokale CPU- und RAM-Verläufe.
+- Aktuelle Spieleinstellungen und Hardwareinformationen sind im Profil sichtbar.
+- Bestehende Spielzeit bleibt erhalten. Verlaufsdiagramme beginnen mit dieser Version.

@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Ghost Core – Premium</title>
 <link rel="icon" type="image/png" href="assets/ghost-core-icon.png" />
+<link rel="stylesheet" href="./notification-center.css" />
+<link rel="stylesheet" href="./command-center.css" />
+<link rel="stylesheet" href="./game-dna.css" />
 <script src="./assets/lucide-0.469.0.min.js"></script>
 <style>
   :root{
@@ -1421,7 +1424,11 @@
   .gaming-dvr-note{margin:-3px 0 12px;color:var(--muted);font-size:11px;line-height:1.55}
   @media(max-width:560px){.gaming-control-card{grid-template-columns:32px minmax(0,1fr) auto;gap:9px;padding:12px}.gaming-card-icon{width:32px;height:32px}}
 </style>
+<link rel="stylesheet" href="./game-hub-polish.css" />
+<link rel="stylesheet" href="./dashboard-scan.css" />
 <link rel="stylesheet" href="./ui-polish.css">
+<link rel="stylesheet" href="./gpu-panel.css">
+<script src="./gpu-panel.js"></script>
 </head>
 <body class="booting">
 
@@ -1439,12 +1446,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.3.2 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.4.3 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.3.2</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.3</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -1537,7 +1544,7 @@
         </div>
         <div class="top-right">
           <button class="icon-btn" id="toggle-friends" type="button" aria-label="Freundesleiste einblenden"><i data-lucide="users"></i></button>
-          <button class="icon-btn" aria-label="Benachrichtigungen"><i data-lucide="bell"></i><span class="pip"></span></button>
+          <button class="icon-btn notification-trigger" id="notification-trigger" type="button" aria-label="Benachrichtigungen" aria-expanded="false" aria-controls="notification-center"><i data-lucide="bell"></i><span class="pip" id="notification-pip" hidden></span></button>
           <div class="user-pill">
             <div class="avatar" id="top-avatar">?</div>
             <div class="user-meta">
@@ -1586,7 +1593,11 @@
   <section class="tw-modal" id="tw-preset-modal" role="dialog" aria-modal="true" aria-labelledby="tw-preset-title"></section>
 </div>
 
+<script src="./social-emojis.js"></script>
 <script src="./ui-polish.js"></script>
+<script src="./notification-center.js"></script>
+<script src="./command-playtime.js"></script>
+<script src="./game-dna.js"></script>
 <script>
 const state = {
   user:"", discordUsername:"", discordUsernameSynced:true, discordId:"", avatarUrl:null, page:"dashboard", filter:"Alle",
@@ -1595,8 +1606,10 @@ const state = {
   recentGames:[],
 };
 const systemScan = { status:"idle", result:null, error:null, promise:null, progress:0, progressLabel:"Systemdaten werden vorbereitet", history:[] };
+let dashboardStartupScanRequested=false;
+let dashboardStartupScanScheduled=false;
 const gameLibrary = { status:"idle", games:[], error:"", sort:"name", launcher:"Alle", statusFilter:"all", search:"", page:1, pageSize:24, iconCache:new Map(), selectedGame:null, backgroundOptions:[], hiddenCount:0, selectedLaunchPath:null, selectedArtworkPath:null, clearArtwork:false };
-const GAME_ICON_CACHE_LIMIT=48;
+const GAME_ICON_CACHE_LIMIT=128;
 const repairState = { catalog:[], status:"idle", error:"", errorDuringAction:false, result:null, step:"" };
 const cleanupState = { scan:null, status:"idle", error:"", driveError:"", selected:new Set(), result:null };
 const driverState = { status:"idle", scanId:"", scannedAt:"", installed:[], updates:[], updateError:"", error:"", busy:false, selected:new Set(), search:"" };
@@ -1613,7 +1626,8 @@ const socialState = {
   status:"idle", error:"", profile:null, connections:[], conversations:[], presence:[], blocks:[], friendRailQuery:"",
   currentGame:null,
   messages:[], activeConversation:null, activeUsername:"", view:"chats", mobileShowList:false, searchQuery:"", presenceUpdating:false,
-  searchResults:[], searchBusy:false, busy:false, eventUnsubscribe:null, refreshTimer:null, demoMode:false,
+  searchResults:[], searchBusy:false, busy:false, eventUnsubscribe:null, refreshTimer:null,
+  presenceTimer:null, presenceUpdatedAt:0, demoMode:false,
 };
 const tweakUI = { catalog:[], selected:new Set(), busy:false, error:"" };
 const tweakOverviewState = { openPreset:"", openScan:false };
@@ -1623,6 +1637,7 @@ const windowsManagementState = {
   startup:{status:"idle",data:null,error:"",busy:false},
   debloat:{status:"idle",data:null,error:"",busy:false},
 };
+function formatOperationTime(ms){ return ms<1000?`${Math.round(ms)} ms`:`${(ms/1000).toFixed(2)} s`; }
 const appDialogState = { open:false, mode:"", title:"", message:"", detail:"", icon:"info", danger:false, resolve:null };
 const DEMO_USERNAME="ghostcore_demo";
 const DEMO_CONVERSATION_ID="ghostcore-local-demo";
@@ -1651,16 +1666,16 @@ const T = (i,n,d,risk)=>({i,n,d,risk});
 
 const NAV = [
   { group:"Übersicht", items:[
-    {id:"dashboard", label:"Dashboard", icon:"layout-dashboard"},
+    {id:"dashboard", label:"Command Center", icon:"layout-dashboard"},
     {id:"gamemode", label:"Game Mode", icon:"zap"},
-    {id:"library", label:"Spiele", icon:"library"},
+    {id:"library", label:"Game Hub", icon:"library"},
     {id:"messages", label:"Nachrichten", icon:"messages-square"},
   ]},
   { group:"PC Tweaks", items:[
     {id:"tweaks", label:"Übersicht", icon:"layout-grid"},
     {id:"performance", label:"Performance", icon:"gauge"},
     {id:"gaming", label:"Gaming", icon:"gamepad-2"},
-    {id:"gpu", label:"Grafikkarte", icon:"monitor", comingSoon:true},
+    {id:"gpu", label:"Grafikkarte", icon:"monitor"},
     {id:"network", label:"Internet", icon:"wifi", isNew:true},
     {id:"input", label:"Maus & Tastatur", icon:"mouse"},
     {id:"power", label:"Energie", icon:"battery-charging"},
@@ -1700,14 +1715,6 @@ const PAGES = {
     T("history","Game-DVR-Aufnahmeverlauf ausschalten","Deaktiviert die historische Hintergrundaufnahme von Game DVR.","safe"),
     T("video-off","Game DVR / Hintergrundaufnahmen ausschalten","Deaktiviert Windows-Hintergrundaufnahmen für dieses Benutzerkonto.","safe"),
     T("gamepad-2","Game Bar-Starttipps ausschalten","Schaltet den Starttipp-Hinweis der Xbox Game Bar aus.","safe"),
-  ]},
-  gpu:{ title:"Grafikkarte", desc:"Treiber-Level-Tweaks für NVIDIA, AMD und Intel Arc – ohne Overclocking-Risiko.", tweaks:[
-    T("monitor","Hardware-GPU-Scheduling","Reduziert Latenz durch direkte VRAM-Verwaltung.","safe","-2ms Delay",true),
-    T("zap","Max. Leistungsmodus","Verhindert GPU-Heruntertakten unter Last.","safe","+4% FPS",true),
-    T("sliders-horizontal","Low Latency Mode Ultra","NVIDIA Reflex-ähnliches Pre-Rendering-Limit.","safe","-5ms Delay"),
-    T("image","Texturfilterung: Hohe Leistung","Minimaler Qualitätsverlust, mehr FPS.","safe","+3% FPS"),
-    T("thermometer","Telemetrie-Container aus","NVIDIA-Telemetrie-Dienste deaktivieren.","safe","-RAM"),
-    T("eye-off","Shader-Precompile im Leerlauf","Lädt Shader bevor du spielst.","mid","-Stutter"),
   ]},
   input:{ title:"Maus & Tastatur", desc:"Mauszeiger, Mausrad, Mausspur und Tastatur-Wiederholung für dein Windows-Benutzerkonto.", tweaks:[
     T("mouse","Mausbeschleunigung ausschalten","Setzt die Mauszeigerbeschleunigung für dein Windows-Benutzerkonto zurück (1:1-Eingabe).","safe"),
@@ -1780,6 +1787,7 @@ const $ = s=>document.querySelector(s);
 const icons = renderPendingIcons;
 
 function toast(msg, icon="check-circle-2"){
+  if(["triangle-alert","circle-alert"].includes(icon)) window.GhostNotifications?.warning(msg);
   const el = document.createElement("div");
   el.className="toast"; el.innerHTML = `<i data-lucide="${icon}"></i><span></span>`;
   el.querySelector("span").textContent = msg;
@@ -2040,27 +2048,24 @@ function enterApp(showNotification=true){
   go("dashboard");
   SFX.login();
   loadRecentGames();
+  if(window.ghostGames) void loadGameLibrary();
+  setTimeout(()=>{if($("#app").classList.contains("active")&&windowsManagementState.startup.status==="idle") void loadStartupInventory();},900);
+  void window.CommandPlaytime?.refresh();
   initializeSocial();
   initGameMode();
   if(showNotification) setTimeout(()=>toast(`Angemeldet als ${state.user}`,"badge-check"),300);
 }
 
-async function loadDashboardSnapshot(){
-  if(!window.ghostSystem) return;
-  systemScan.status="loading";
-  try{
-    const saved=await window.ghostSystem.getDashboardState();
-    systemScan.result=saved.lastScan||null;
-    systemScan.history=Array.isArray(saved.history)?saved.history:[];
-    systemScan.status=systemScan.result?"complete":"idle";
-    systemScan.error=null;
-    refreshCurrentScanPage();
-  }catch(error){
-    systemScan.status="error";
-    systemScan.error=error.message||"Gespeicherte Systemdaten konnten nicht geladen werden.";
-    refreshCurrentScanPage();
-  }
-  await runSystemScan();
+function scheduleDashboardStartupScan(){
+  if(dashboardStartupScanRequested||dashboardStartupScanScheduled) return;
+  dashboardStartupScanScheduled=true;
+  // Paint the empty dashboard before starting the local scan.
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    dashboardStartupScanScheduled=false;
+    if(state.page!=="dashboard"||!$("#app").classList.contains("active")) return;
+    dashboardStartupScanRequested=true;
+    runSystemScan();
+  }));
 }
 
 async function loadRecentGames(){
@@ -2112,12 +2117,13 @@ function activeCount(id){
 function renderNav(){ renderStableNav(); }
 
 function go(id){
+  closeSocialEmojiPicker();
   const prev=state.page;
   if(prev==="network"&&id!=="network") stopNetworkLive();
   state.page=id; state.filter="Alle";
   if(prev==="gamemode"&&id!=="gamemode") stopGameModeTimers();
   renderNav();
-  const c=$("#content"); c.scrollTop=0;
+  const c=$("#content"); c.scrollTop=0; c._pageKey=null; c._pageMarkup=null;
   if(id==="dashboard") c.innerHTML=dashboard();
   else if(id==="gamemode") c.innerHTML=gameModePage();
   else if(id==="gaming") c.innerHTML=gamingPage();
@@ -2130,6 +2136,7 @@ function go(id){
   else if(id==="backup") c.innerHTML=backupPage();
   else if(id==="network") c.innerHTML=networkPage();
   else if(id==="system") c.innerHTML=systemPage();
+  else if(id==="gpu") c.innerHTML=gpuPage();
   else if(id==="services") c.innerHTML=servicesPage();
   else if(id==="startup") c.innerHTML=startupPage();
   else if(id==="debloat") c.innerHTML=debloatPage();
@@ -2138,17 +2145,22 @@ function go(id){
   else if(id==="settings") c.innerHTML=settings();
   else if(PAGES[id]) c.innerHTML=tweakPage(id);
   else c.innerHTML=`<div class="page"><div class="card game-empty"><h3>Bereich nicht gefunden</h3><p>Diese Seite ist in Ghost Core nicht verfügbar.</p></div></div>`;
-  $("#search").placeholder=id==="library"?"Spiele durchsuchen…":id==="messages"?"Freunde oder Chats suchen…":["check","repair","cleanup","network","gamemode","gaming","tweaks","services","startup","debloat"].includes(id)?"In diesem Bereich keine Suche verfügbar":"Tweaks durchsuchen…";
-  $("#search").disabled=["check","repair","cleanup","network","gamemode","gaming","tweaks","drivers","backup","services","startup","debloat"].includes(id);
+  $("#search").placeholder=id==="library"?"Spiele durchsuchen…":id==="messages"?"Freunde oder Chats suchen…":["check","repair","cleanup","network","gamemode","gaming","gpu","tweaks","services","startup","debloat"].includes(id)?"In diesem Bereich keine Suche verfügbar":"Tweaks durchsuchen…";
+  $("#search").disabled=["check","repair","cleanup","network","gamemode","gaming","gpu","tweaks","drivers","backup","services","startup","debloat"].includes(id);
   updateProfileDisplay();
   icons(); bind(id);
+  if(id==="dashboard") scheduleDashboardStartupScan();
   if(id==="services") loadServicesInventory();
-  if(id==="startup") loadStartupInventory();
+  if(id==="startup"&&windowsManagementState.startup.status==="idle") loadStartupInventory();
+  if(id==="gpu") initGpuPage();
   if(id==="debloat") loadDebloatInventory();
   if(id==="check"&&systemScan.status==="idle") runSystemScan();
   if(id==="tweaks"&&systemScan.status==="idle") runSystemScan();
   if(id==="repair") loadRepairBackups();
-  if(id==="library"&&gameLibrary.status==="idle") loadGameLibrary();
+  if(id==="library"){
+    if(gameLibrary.status==="idle") loadGameLibrary();
+    else if(gameLibrary.status==="ready") loadVisibleGameIcons();
+  }
   if(id==="drivers"&&driverState.status==="idle") scanDrivers();
   if(id==="backup"&&backupState.status==="idle") loadSnapshots();
   if(id==="registry"&&(systemScan.status==="idle"||
@@ -2157,6 +2169,7 @@ function go(id){
     if(gameLibrary.status==="idle") loadGameLibrary().then(()=>{if(state.page==="gamemode") renderGameModePage()});
     if(gameModeState.status==="idle") initGameMode();
     startGameModeTimers();
+    void loadGameModeIcons();
   }
   if(id==="gaming"&&gameModeState.status==="idle") initGameMode();
   if(id==="messages"&&socialState.status==="ready") refreshSocialData();
@@ -2211,13 +2224,13 @@ function startupPage(){
   const rows=items.length?items.map(item=>{
     const source=item.kind==="registry"?`${item.root} · ${item.view} · ${item.subKey}`:`${item.scope==="allUsers"?"Alle Benutzer":"Aktueller Benutzer"} · Autostart-Ordner`;
     const command=item.kind==="registry"?item.command:item.path;
-    const blocked=item.requiresAdmin&&!result.isAdmin;
+    const blocked=!!result.backupWarning||(item.requiresAdmin&&!result.isAdmin);
     const conflict=item.conflict;
     return `<article class="card management-card">
       <div class="management-card-head"><div><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(source)}</p></div><span class="management-badge ${conflict?"warning":item.enabled?"success":""}">${conflict?"Konflikt":item.enabled?"Aktiv":"Deaktiviert"}</span></div>
       <div class="management-details">${item.kind==="registry"?"Befehl / Wert":"Dateipfad"}<code class="management-command">${escapeHtml(command||"—")}</code></div>
       ${conflict?'<div class="management-warning">Der Eintrag ist aktiv, obwohl eine Sicherung existiert. Ghost Core überschreibt ihn nicht. Entferne den aktiven Eintrag zuerst manuell, wenn du die gesicherte Version wiederherstellen willst.</div>':""}
-      <div class="management-controls"><button class="btn ${item.enabled?"btn-ghost":"btn-primary"} btn-sm" data-startup-toggle="${escapeHtml(item.id)}" data-startup-enabled="${conflict?"false":item.enabled?"true":"false"}" ${busy||blocked?"disabled":""}>${conflict?"Sicherung wiederherstellen":item.enabled?"Deaktivieren":"Wiederherstellen"}</button>${blocked?'<span class="management-badge warning">Admin erforderlich</span>':""}</div>
+      <div class="management-controls"><button class="btn ${item.enabled?"btn-ghost":"btn-primary"} btn-sm" data-startup-toggle="${escapeHtml(item.id)}" data-startup-enabled="${conflict?"false":item.enabled?"true":"false"}" ${busy||blocked?"disabled":""}>${conflict?"Sicherung wiederherstellen":item.enabled?"Deaktivieren":"Wiederherstellen"}</button>${blocked?'<span class="management-badge warning">Änderung gesperrt</span>':""}</div>
     </article>`;
   }).join(""):`<div class="card management-empty">${model.status==="ready"?"Keine unterstützten Autostart-Einträge gefunden.":"Autostart wird geprüft …"}</div>`;
   const enabledCount=items.filter(item=>item.enabled).length;
@@ -2227,6 +2240,7 @@ function startupPage(){
     <div class="management-warning">Deaktivieren sichert Registrywerte verschlüsselt lokal; Autostart-Dateien werden in Ghost Cores Benutzerordner verschoben und beim Wiederherstellen nicht überschrieben. Systemweite Einträge benötigen Administratorrechte. Jeder Eintrag wird einzeln bearbeitet.</div>
     ${result?managementAdminBanner(result.isAdmin,"Systemweite HKLM- und Autostartordner-Einträge benötigen Administratorrechte. Benutzer-Einträge kannst du ohne Erhöhung bearbeiten."): ""}
     ${managementError("startup")}
+    ${result?.backupWarning?`<div class="management-warning">Einträge sind sichtbar. Änderungen bleiben gesperrt, weil die Sicherungen nicht gelesen werden konnten. ${escapeHtml(result.backupWarning)}</div>`:""}
     ${result?`<div class="management-summary"><span>${enabledCount} aktiv</span><span>${backupCount} gesichert/deaktiviert</span><span>${items.length} Einträge geprüft</span></div>`:""}
     <div class="management-grid">${rows}</div>
   </div>`;
@@ -2262,9 +2276,8 @@ function renderWindowsManagementPage(id=state.page){
   if(state.page!==id) return;
   const content=$("#content");
   if(!content) return;
-  if(id==="services") content.innerHTML=servicesPage();
-  else if(id==="startup") content.innerHTML=startupPage();
-  else if(id==="debloat") content.innerHTML=debloatPage();
+  const markup=id==="services"?servicesPage():id==="startup"?startupPage():id==="debloat"?debloatPage():null;
+  if(markup===null||!replacePageContent(markup)) return;
   icons();
   bindWindowsManagementActions(id);
 }
@@ -2544,7 +2557,7 @@ function gamingPage(){
 function renderGamingPage(){
   if(state.page!=="gaming") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=gamingPage();
+  if(!replacePageContent(gamingPage())) return;
   content.scrollTop=scrollTop;
   icons();
   bind("gaming");
@@ -2554,11 +2567,24 @@ function socialTime(value){
   const time=Date.parse(value||"");
   return Number.isFinite(time)?new Date(time).toLocaleString():"Zeit nicht verfügbar";
 }
+function chatDayLabel(date){
+  const today=new Date(), yesterday=new Date();
+  yesterday.setDate(today.getDate()-1);
+  const day=date.toLocaleDateString("de-DE");
+  if(day===today.toLocaleDateString("de-DE")) return "Heute";
+  if(day===yesterday.toLocaleDateString("de-DE")) return "Gestern";
+  return date.toLocaleDateString("de-DE",{day:"numeric",month:"long",year:"numeric"});
+}
 function socialInitial(name){
   return String(name||"?").trim().charAt(0).toUpperCase()||"?";
 }
 function presenceFor(username){
   return socialState.presence.find(item=>String(item.username||"").toLowerCase()===String(username||"").toLowerCase())||null;
+}
+function friendPresenceText(presence){
+  if(!presence?.online) return "Offline";
+  const status=presence.status==="dnd"?"Nicht stören":"Online";
+  return presence.game_name?`${presence.status==="dnd"?"Nicht stören · ":""}Spielt ${presence.game_name}`:status;
 }
 function selectedOwnPresenceStatus(){
   if(socialState.profile?.presence_hidden===true) return "offline";
@@ -2574,7 +2600,10 @@ function updateFriendRailProfile(){
   const control=$("#friend-rail-status-toggle");
   if(!avatar||!name||!status||!control) return;
   name.textContent=socialState.profile?.display_name||state.user||state.discordUsername||"Dein Profil";
-  status.textContent=ready?({online:"Online",offline:"Offline",dnd:"Nicht stören"}[presenceStatus]):"Nicht verbunden";
+  const statusLabel=({online:"Online",offline:"Offline",dnd:"Nicht stören"})[presenceStatus];
+  const sharedGame=ready&&presenceStatus!=="offline"&&socialState.profile?.share_game_activity
+    ?socialState.currentGame?.name:null;
+  status.textContent=ready?statusLabel+(sharedGame?` · Spielt ${sharedGame}`:""):"Nicht verbunden";
   control.classList.toggle("online",ready&&presenceStatus==="online");
   control.classList.toggle("dnd",ready&&presenceStatus==="dnd");
   control.classList.toggle("offline",!ready||presenceStatus==="offline");
@@ -2661,8 +2690,7 @@ function renderFriendRailContent(){
   const offline=filtered.filter(friend=>!presenceFor(friend.username)?.online);
   const renderFriend=friend=>{
     const presence=presenceFor(friend.username);
-    const activity=presence?.online&&presence.game_name?presence.game_name:
-      presence?.status==="dnd"?"Nicht stören":presence?.online?"Online":"Offline";
+    const activity=friendPresenceText(presence);
     const avatarUrl=typeof friend.avatar_url==="string"&&/^https:\/\//i.test(friend.avatar_url)
       ?`<img src="${escapeHtml(friend.avatar_url)}" alt="" loading="lazy">`
       :escapeHtml(socialInitial(friend.display_name||friend.username));
@@ -2708,7 +2736,18 @@ async function initializeSocial(){
   renderFriendRail();
   if(!socialState.eventUnsubscribe){
     socialState.eventUnsubscribe=window.ghostSocial.onEvent(event=>{
-      if(event.type==="connections"||event.type==="presence"||event.type==="conversations"||event.type==="presence-local"){
+      if(event.type==="message-received"){
+        window.GhostNotifications?.receiveMessage(event, socialState.conversations, state.page==="messages"&&socialState.activeConversation===event.conversationId&&document.hasFocus());
+        void refreshSocialData();
+      }else if(event.type==="presence"){
+        void refreshFriendPresence();
+      }else if(event.type==="game-activity"||event.type==="presence-local"){
+        void refreshOwnGame();
+        if(event.type==="presence-local"){
+          void refreshOwnProfile();
+          void refreshFriendPresence();
+        }
+      }else if(event.type==="connections"||event.type==="conversations"){
         refreshSocialData();
       }else if((event.type==="messages"||event.type==="reactions")&&event.conversationId===socialState.activeConversation){
         refreshSocialMessages();
@@ -2722,9 +2761,13 @@ async function initializeSocial(){
     await window.ghostSocial.start();
     socialState.profile=await window.ghostSocial.getProfile();
     socialState.status="ready";
+    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.3");
     await refreshSocialData();
     if(!socialState.refreshTimer){
       socialState.refreshTimer=setInterval(()=>refreshSocialData(),45000);
+    }
+    if(!socialState.presenceTimer){
+      socialState.presenceTimer=setInterval(()=>refreshFriendPresence(),15000);
     }
   }catch(error){
     socialState.status="error";
@@ -2737,6 +2780,46 @@ async function initializeSocial(){
 }
 
 let socialRefreshInFlight=null, socialRefreshQueued=false;
+let friendPresenceInFlight=null, friendPresenceQueued=false;
+async function refreshFriendPresence(){
+  if(socialState.status!=="ready"||!window.ghostSocial) return;
+  if(friendPresenceInFlight){friendPresenceQueued=true; return friendPresenceInFlight}
+  friendPresenceInFlight=(async()=>{
+    try{
+      const presence=await window.ghostSocial.listPresence();
+      if(socialState.status!=="ready") return;
+      socialState.presence=presence||[];
+      socialState.presenceUpdatedAt=Date.now();
+    }catch(error){
+      console.warn("Ghost Core: Freundesstatus konnte nicht aktualisiert werden:",error.message);
+      if(socialState.presenceUpdatedAt&&Date.now()-socialState.presenceUpdatedAt>90000) socialState.presence=[];
+    }
+    if(socialState.status==="ready"){
+      renderFriendRail();
+      if(state.page==="messages") renderSocialPage();
+    }
+  })();
+  try{return await friendPresenceInFlight}finally{
+    friendPresenceInFlight=null;
+    if(friendPresenceQueued){friendPresenceQueued=false; void refreshFriendPresence()}
+  }
+}
+async function refreshOwnGame(){
+  if(socialState.status!=="ready"||!window.ghostSocial) return;
+  try{socialState.currentGame=await window.ghostSocial.getCurrentGame()}
+  catch(error){console.warn("Ghost Core: Spielstatus konnte nicht gelesen werden:",error.message)}
+  renderFriendRail();
+}
+async function refreshOwnProfile(){
+  if(socialState.status!=="ready"||socialState.presenceUpdating||!window.ghostSocial) return;
+  try{
+    const profile=await window.ghostSocial.getProfile();
+    if(profile&&socialState.status==="ready"&&!socialState.presenceUpdating){
+      socialState.profile=profile;
+      renderFriendRail();
+    }
+  }catch(error){console.warn("Ghost Core: eigener Status konnte nicht gelesen werden:",error.message)}
+}
 async function refreshSocialData(){
   if(socialRefreshInFlight){socialRefreshQueued=true; return socialRefreshInFlight;}
   socialRefreshInFlight=performSocialRefresh();
@@ -2754,18 +2837,24 @@ async function performSocialRefresh(){
     window.ghostSocial.listPresence(),
     window.ghostSocial.listBlocks(),
     window.ghostSocial.getCurrentGame(),
+    window.ghostSocial.getProfile(),
   ]);
   const failures=[];
   if(jobs[0].status==="fulfilled") socialState.connections=jobs[0].value||[];
   else failures.push(jobs[0].reason?.message||"Freundesliste nicht verfügbar");
   if(jobs[1].status==="fulfilled") socialState.conversations=jobs[1].value||[];
   else failures.push(jobs[1].reason?.message||"Chatliste nicht verfügbar");
-  if(jobs[2].status==="fulfilled") socialState.presence=jobs[2].value||[];
+  if(jobs[2].status==="fulfilled") {socialState.presence=jobs[2].value||[]; socialState.presenceUpdatedAt=Date.now()}
   else failures.push(jobs[2].reason?.message||"Präsenz nicht verfügbar");
   if(jobs[3].status==="fulfilled") socialState.blocks=jobs[3].value||[];
   else failures.push(jobs[3].reason?.message||"Blockliste nicht verfügbar");
   if(jobs[4].status==="fulfilled") socialState.currentGame=jobs[4].value;
   else failures.push(jobs[4].reason?.message||"Laufendes Spiel nicht verfügbar");
+  if(jobs[5].status==="fulfilled"&&jobs[5].value&&!socialState.presenceUpdating) socialState.profile=jobs[5].value;
+  window.GhostNotifications?.sync(
+    jobs[0].status==="fulfilled"?socialState.connections:null,
+    jobs[1].status==="fulfilled"?socialState.conversations:null
+  );
   socialState.error=failures.join(" · ");
   renderFriendRail();
   renderNav();
@@ -2788,8 +2877,7 @@ function renderSocialListContent(){
     const outgoingRows=outgoing.map(item=>`<div class="request-row"><div><b>${escapeHtml(item.display_name||item.username)}</b><small class="resource-sub">@${escapeHtml(item.username)} · Ausstehende Anfrage · ${escapeHtml(socialTime(item.created_at))}</small></div><div class="request-actions"><button class="btn btn-ghost btn-sm" data-cancel-request="${escapeHtml(item.request_id)}">Zurückziehen</button></div></div>`).join("");
     const friendRows=friends.map(item=>{
       const presence=presenceFor(item.username);
-      const activity=presence?.online&&presence.game_name?presence.game_name:
-        presence?.status==="dnd"?"Nicht stören":presence?.online?"Online":"Offline";
+      const activity=friendPresenceText(presence);
       return `<div class="request-row"><div><b>${escapeHtml(item.display_name||item.username)}</b><small class="resource-sub">@${escapeHtml(item.username)} · ${escapeHtml(activity)}</small></div><div class="request-actions"><button class="btn btn-ghost btn-sm" data-open-user="${escapeHtml(item.username)}">Nachricht</button>${socialState.currentGame?`<button class="btn btn-ghost btn-sm" data-invite-game="${escapeHtml(item.username)}">Zu ${escapeHtml(socialState.currentGame.name)} einladen</button>`:""}<button class="btn btn-ghost btn-sm" data-remove-friend="${escapeHtml(item.username)}">Entfernen</button><button class="btn btn-ghost btn-sm" data-block-user="${escapeHtml(item.username)}">Blockieren</button></div></div>`;
     }).join("");
     const blockedRows=socialState.blocks.map(item=>`<div class="request-row"><div><b>${escapeHtml(item.display_name||item.username)}</b><small class="resource-sub">@${escapeHtml(item.username)}</small></div><div class="request-actions"><button class="btn btn-ghost btn-sm" data-unblock-user="${escapeHtml(item.username)}">Entblocken</button></div></div>`).join("");
@@ -2812,7 +2900,7 @@ function renderSocialListContent(){
   );
   if(!filtered.length) return '<div class="social-empty">Keine Chats passen zu deiner Suche.</div>';
   return filtered.map(conversation=>`<button class="social-list-row ${socialState.activeConversation===conversation.conversation_id?"active":""}" type="button" data-open-conversation="${escapeHtml(conversation.conversation_id)}" data-conversation-user="${escapeHtml(conversation.username)}">
-    <span class="friend-rail-avatar">${escapeHtml(socialInitial(conversation.display_name||conversation.username))}</span><span class="social-list-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${escapeHtml(conversation.last_message||"Unterhaltung öffnen")}</small></span>
+    ${friendHubAvatar(conversation)}<span class="social-list-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${escapeHtml(conversation.last_message||"Unterhaltung öffnen")}</small></span>
     ${Number(conversation.unread_count)>0?`<span class="unread-count">${Number(conversation.unread_count)}</span>`:""}
   </button>`).join("");
 }
@@ -2820,24 +2908,41 @@ function renderSocialListContent(){
 function renderChatWindow(){
   const conversation=socialState.conversations.find(item=>item.conversation_id===socialState.activeConversation);
   if(!socialState.activeConversation||!conversation){
-    return `<section class="chat-window"><div class="chat-head"><div class="chat-head-copy"><b>Ghost Core Nachrichten</b><small>Private Chats sind nur zwischen bestätigten Freunden verfügbar.</small></div></div><div class="social-empty">Wähle links einen Chat oder bestätigten Freund aus, um loszulegen.</div></section>`;
+    return `<section class="chat-window"><div class="chat-welcome"><span class="chat-welcome-icon"><i data-lucide="messages-square"></i></span><b>Deine Unterhaltungen</b><p>Wähle einen Chat oder füge einen Freund hinzu.</p><button class="btn btn-ghost btn-sm" type="button" data-open-friend-search><i data-lucide="user-round-plus"></i>Freund hinzufügen</button></div></section>`;
   }
   const isDemo=conversation.conversation_id===DEMO_CONVERSATION_ID;
+  let previous=null;
   const messages=socialState.messages.map(message=>{
+    const date=new Date(message.created_at);
+    const valid=Number.isFinite(date.getTime());
+    const day=valid?date.toLocaleDateString("de-DE"):"";
+    const previousDate=previous?new Date(previous.created_at):null;
+    const sameDay=previousDate&&previousDate.toLocaleDateString("de-DE")===day;
+    const grouped=Boolean(sameDay&&previous.is_mine===message.is_mine&&date-previousDate>=0&&date-previousDate<300000);
+    const divider=day&&!sameDay?`<div class="chat-day-divider"><span>${escapeHtml(chatDayLabel(date))}</span></div>`:"";
+    previous=message;
     const reactions=Array.isArray(message.reactions)?message.reactions:[];
     const reactionButtons=reactions.map(reaction=>`<button class="reaction-chip ${reaction.mine?"mine":""}" data-react="${escapeHtml(reaction.emoji)}" data-message-id="${escapeHtml(message.message_id)}" title="Reaktion umschalten">${escapeHtml(reaction.emoji)} ${Number(reaction.count)||0}</button>`).join("");
-    const menu=["❤️","😂","🔥","👍","😮","😢","🎮"].map(emoji=>`<button class="reaction-chip" data-react="${emoji}" data-message-id="${escapeHtml(message.message_id)}" title="Reagieren">${emoji}</button>`).join("");
     const attachment=message.attachment_url
-      ?`<img class="chat-attachment" src="${escapeHtml(message.attachment_url)}" alt="${escapeHtml(message.attachment_name||"Chat-Bild")}" loading="lazy"><small class="chat-attachment-name">${escapeHtml(message.attachment_name||"Bildanhang")}</small>`
+      ?`<img class="chat-attachment" src="${escapeHtml(message.attachment_url)}" alt="${escapeHtml(message.attachment_name||"Chat-Bild")}" loading="lazy">`
       :"";
-    return `<article class="chat-message ${message.is_mine?"mine":""}"><div class="chat-message-head"><b>${escapeHtml(message.is_mine?"Du":message.sender_name)}</b><span>${escapeHtml(socialTime(message.created_at))}</span>${message.is_mine&&message.read_by_friend?'<span>Gelesen</span>':""}</div>
-      <div class="chat-message-body">${escapeHtml(message.body)}</div>${attachment}<div class="chat-message-foot">${reactionButtons}<button class="reaction-chip reaction-add" data-open-reactions="${escapeHtml(message.message_id)}" aria-label="Emoji-Reaktion hinzufügen">＋</button><span class="reaction-menu" data-reaction-menu="${escapeHtml(message.message_id)}" hidden>${menu}</span></div></article>`;
+    const time=valid?date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"";
+    return `${divider}<article class="chat-message ${message.is_mine?"mine":""} ${grouped?"grouped":""}">
+      ${grouped?"":`<div class="chat-message-head"><b>${escapeHtml(message.is_mine?"Du":message.sender_name)}</b></div>`}
+      <div class="chat-message-body">${escapeHtml(message.body)}</div>${attachment}
+      <div class="chat-message-foot">${reactionButtons}<button class="reaction-chip reaction-add" type="button" data-open-reactions="${escapeHtml(message.message_id)}" aria-label="Emoji-Reaktion hinzufügen" aria-expanded="false">＋</button>
+      <span class="chat-message-time" title="${escapeHtml(socialTime(message.created_at))}">${escapeHtml(time)}${message.is_mine&&message.read_by_friend?" · Gelesen":""}</span></div></article>`;
   }).join("");
-  return `<section class="chat-window"><div class="chat-head"><button class="rail-toggle mobile-chat-back" id="mobile-chat-back" type="button" aria-label="Zurück zu Chats"><i data-lucide="arrow-left"></i></button><span class="friend-rail-avatar">${escapeHtml(socialInitial(conversation.display_name||conversation.username))}</span>
-    <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":"@"+escapeHtml(conversation.username)+" · privater Chat"}</small></div>
+  return `<section class="chat-window"><div class="chat-head"><button class="rail-toggle mobile-chat-back" id="mobile-chat-back" type="button" aria-label="Zurück zu Chats"><i data-lucide="arrow-left"></i></button>${friendHubAvatar(conversation)}
+    <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":escapeHtml(friendPresenceText(presenceFor(conversation.username)))}</small></div>
     <div class="chat-head-actions">${isDemo?'<span class="resource-sub">DEMO</span>':`<button class="icon-btn" type="button" data-report-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer melden"><i data-lucide="flag"></i></button><button class="icon-btn" type="button" data-block-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer blockieren"><i data-lucide="ban"></i></button>`}</div>
   </div><div class="chat-messages" id="chat-messages">${messages||'<div class="social-empty">Noch keine Nachrichten. Schreib die erste Nachricht.</div>'}</div>
-  <form class="chat-compose" id="chat-compose"><button class="btn btn-ghost btn-sm" id="chat-emoji" type="button" aria-label="Emoji einfügen">🙂</button><input id="chat-message-input" maxlength="2000" autocomplete="off" placeholder="Nachricht an @${escapeHtml(conversation.username)} schreiben …" aria-label="Nachricht"><button class="btn btn-ghost btn-sm" id="chat-attach-image" type="button" aria-label="Bild anhängen" title="${isDemo?"Im Demo-Chat nicht verfügbar":"Bild anhängen"}" ${isDemo?"disabled":""}><i data-lucide="image-plus"></i></button><button class="btn btn-primary btn-sm" type="submit" aria-label="Nachricht senden"><i data-lucide="send"></i>Senden</button></form></section>`;
+  <form class="chat-compose" id="chat-compose"><div class="chat-compose-field">
+    <button class="chat-tool" id="chat-emoji" type="button" aria-label="Emoji auswählen" aria-expanded="false" title="Emoji auswählen"><i data-lucide="smile"></i></button>
+    <input id="chat-message-input" maxlength="2000" autocomplete="off" placeholder="Nachricht schreiben …" aria-label="Nachricht">
+    <button class="chat-tool" id="chat-attach-image" type="button" aria-label="Bild anhängen" title="${isDemo?"Im Demo-Chat nicht verfügbar":"Bild anhängen"}" ${isDemo?"disabled":""}><i data-lucide="image-plus"></i></button>
+    <button class="chat-send" type="submit" aria-label="Nachricht senden" title="Senden"><i data-lucide="send"></i></button>
+  </div></form></section>`;
 }
 
 function messagesPage(){
@@ -2848,20 +2953,20 @@ function messagesPage(){
     return `<div class="page"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="social-demo-open">Demo-Chat testen</button><button class="btn btn-primary btn-sm" id="social-retry">Erneut verbinden</button></div></div><div class="social-error">${escapeHtml(socialState.error)}</div><div class="card game-empty"><h3>Sozialer Dienst nicht verfügbar</h3><p>Deine lokalen Spiele und Systemdaten bleiben nutzbar. Prüfe die Supabase-Migration und deine Verbindung.</p></div></div>`;
   }
   const noUsername=!socialState.profile?.username;
-  const discordNameSyncWarning=!state.discordUsernameSynced||
-    (socialState.profile?.username&&state.discordUsername&&socialState.profile.username.toLowerCase()!==state.discordUsername.toLowerCase());
+  const discordNameSyncWarning=!socialState.demoMode&&(!state.discordUsernameSynced||
+    (socialState.profile?.username&&state.discordUsername&&socialState.profile.username.toLowerCase()!==state.discordUsername.toLowerCase()));
   const discordNameSyncNotice=discordNameSyncWarning
-    ?'<div class="social-error">Dein Discord-Benutzername konnte noch nicht als Freundesname gespeichert werden. Führe im Projektordner „npx supabase db push“ aus. Falls die Migration bereits angewendet ist, ist der Name möglicherweise noch durch ein älteres Profil belegt.</div>'
+    ?'<div class="social-error">Dein Discord-Profil konnte noch nicht vollständig synchronisiert werden. Melde dich erneut an und prüfe die Supabase-Migrationen.</div>'
     :"";
   const error=socialState.error?`<div class="social-error">${escapeHtml(socialState.error)}</div>`:"";
   if(socialState.view==="friends") return friendHubPage(error,discordNameSyncNotice,noUsername);
   const compactChat=socialState.view==="chats"&&Boolean(socialState.activeConversation)&&!socialState.mobileShowList;
-  return `<div class="page ${compactChat?"social-chat-page":""}"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2><p>Suche mit dem eindeutigen Discord-Benutzernamen. Discord-IDs und E-Mail-Adressen werden nicht angezeigt.</p></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="social-demo-open">Demo-Chat testen</button><button class="btn btn-primary btn-sm" id="social-add-friend"><i data-lucide="user-round-plus"></i>Freund hinzufügen</button><button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i>Aktualisieren</button></div></div>
-    ${socialState.demoMode?'<div class="social-error">Demo-Modus: Nachrichten und Reaktionen werden nur lokal auf diesem PC gespeichert und nicht an Supabase gesendet.</div>':""}
+  return `<div class="page social-page ${compactChat?"social-chat-page":""}"><div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div><h2>Freunde & Nachrichten</h2><p>Suche Freunde mit ihrem sichtbaren Discord-Anzeigenamen.</p></div><div class="head-actions"><button class="btn btn-ghost btn-sm" id="social-demo-open">Demo-Chat testen</button><button class="btn btn-primary btn-sm" id="social-add-friend"><i data-lucide="user-round-plus"></i>Freund hinzufügen</button><button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i>Aktualisieren</button></div></div>
+    ${socialState.demoMode?'<div class="chat-demo-notice">Demo-Chat · Nachrichten bleiben auf diesem PC.</div>':""}
     ${error}${discordNameSyncNotice}
     ${noUsername?`<div class="social-error">Dein Discord-Benutzername ist noch nicht verfügbar. Melde dich erneut mit Discord an.</div>`:""}
     <div class="social-layout ${compactChat?"compact-chat":""} ${socialState.view==="friends"||!socialState.activeConversation||socialState.mobileShowList?"show-list":""}">
-      <aside class="social-list"><div class="social-tabs"><button class="social-tab ${socialState.view==="chats"?"active":""}" data-social-view="chats">Chats (${socialState.conversations.length})</button><button class="social-tab ${socialState.view==="friends"?"active":""}" data-social-view="friends">Freunde & Anfragen (${socialState.connections.filter(item=>item.relationship==="incoming").length})</button></div><div class="social-list-content" id="social-list-content">${renderSocialListContent()}</div></aside>
+      <aside class="social-list"><div class="chat-list-heading">Nachrichten</div><div class="social-tabs"><button class="social-tab ${socialState.view==="chats"?"active":""}" data-social-view="chats">Chats</button><button class="social-tab ${socialState.view==="friends"?"active":""}" data-social-view="friends">Freunde ${socialState.connections.filter(item=>item.relationship==="incoming").length?'<span class="chat-tab-count">'+socialState.connections.filter(item=>item.relationship==="incoming").length+'</span>':""}</button></div><div class="social-list-content" id="social-list-content">${renderSocialListContent()}</div></aside>
       ${renderChatWindow()}
     </div></div>`;
 }
@@ -2882,6 +2987,7 @@ async function openConversation(username){
   }
   try{
     const conversationId=await window.ghostSocial.createConversation(username);
+    socialState.demoMode=false;
     socialState.activeConversation=conversationId;
     socialState.activeUsername=username;
     socialState.view="chats";
@@ -2900,6 +3006,7 @@ async function openConversationById(conversationId,username){
     return;
   }
   socialState.activeConversation=conversationId;
+  socialState.demoMode=false;
   socialState.activeUsername=username;
   socialState.view="chats";
   socialState.mobileShowList=false;
@@ -2992,6 +3099,10 @@ function renderSocialPage(){
   if(state.page!=="messages") return;
   const content=$("#content"), markup=messagesPage();
   if(content._socialMarkup===markup) return;
+  const pickerState=content._socialConversation===socialState.activeConversation&&socialEmojiPicker&&!socialEmojiPicker.hidden
+    ?{mode:socialEmojiPickerMode,message:socialEmojiPickerMessage,group:socialEmojiPickerGroup,
+      query:socialEmojiPicker.querySelector("input").value,selection:socialEmojiSelection}:null;
+  closeSocialEmojiPicker();
   const active=document.activeElement, focusId=active?.id&&content.contains(active)?active.id:null;
   const value=focusId&&("value" in active)?active.value:null;
   const start=focusId&&typeof active.selectionStart==="number"?active.selectionStart:null;
@@ -3015,6 +3126,28 @@ function renderSocialPage(){
   content.scrollTop=scroll; const list=$("#social-list-content"); if(list) list.scrollTop=listScroll;
   const nextChat=$("#chat-messages"); if(nextChat) nextChat.scrollTop=chatAtEnd?nextChat.scrollHeight:chatScroll;
   icons(); bind("messages");
+  if(pickerState){
+    const anchor=pickerState.mode==="compose"?$("#chat-emoji"):
+      Array.from(content.querySelectorAll("[data-open-reactions]")).find(el=>el.dataset.openReactions===pickerState.message);
+    if(anchor){
+      openSocialEmojiPicker(anchor,pickerState.mode,pickerState.message);
+      socialEmojiPickerGroup=pickerState.group;
+      socialEmojiPicker.querySelector("input").value=pickerState.query;
+      socialEmojiSelection=pickerState.selection;
+      renderSocialEmojiOptions();
+    }
+  }
+}
+
+async function applySocialReaction(messageId,emoji){
+  if(socialState.demoMode&&socialState.activeConversation===DEMO_CONVERSATION_ID){
+    toggleDemoReaction(messageId,emoji);
+    return;
+  }
+  try{
+    await window.ghostSocial.toggleReaction(messageId,socialState.activeConversation,emoji);
+    await refreshSocialMessages();
+  }catch(error){toast(error.message||"Reaktion konnte nicht gespeichert werden","triangle-alert")}
 }
 
 let socialSearchTimer=null, socialSearchRequest=0;
@@ -3050,7 +3183,9 @@ async function sendSocialRequest(username){
   try{
     await window.ghostSocial.sendFriendRequest(username);
     socialState.error="";
-    toast(`Freundschaftsanfrage an @${username} gesendet`,"user-round-plus");
+    const name=socialState.searchResults.find(user=>user.username.toLowerCase()===username.toLowerCase())?.display_name||username;
+    toast(`Freundschaftsanfrage an ${name} gesendet`,"user-round-plus");
+    window.GhostNotifications?.requestSent(name);
     await refreshSocialData();
     socialState.searchResults=socialState.searchResults.map(user=>
       user.username.toLowerCase()===username.toLowerCase()?{...user,relationship:"outgoing"}:user
@@ -3210,6 +3345,19 @@ function launcherLogo(launcher){
 function launcherGlyph(launcher){
   return ({Steam:"gamepad-2","Epic Games":"zap",Riot:"swords",Roblox:"shapes",EA:"badge",Ubisoft:"shield", "Battle.net":"orbit",Xbox:"gamepad-2",Manuell:"joystick"})[launcher]||"gamepad-2";
 }
+function playtimeLabel(name){
+  const game=window.CommandPlaytime?.forGame(name);
+  return game?`${window.CommandPlaytime.format(game.totalMs)}${game.active?" · läuft":""}`:"Noch nicht erfasst";
+}
+function gameHubSummary(){
+  const data=window.CommandPlaytime?.data;
+  const format=value=>window.CommandPlaytime?.format(value)??"—";
+  return `<div class="hub-playtime-grid">
+    <article class="card hub-stat"><span class="hub-stat-icon"><i data-lucide="calendar-days"></i></span><div><small>Heute gespielt</small><b data-playtime-today>${format(data?.todayMs)}</b></div></article>
+    <article class="card hub-stat"><span class="hub-stat-icon"><i data-lucide="clock-3"></i></span><div><small>Erfasste Spielzeit</small><b data-playtime-total>${format(data?.totalMs)}</b></div></article>
+    <article class="card hub-stat"><span class="hub-stat-icon"><i data-lucide="gamepad-2"></i></span><div><small>Aktuelles Spiel</small><b data-playtime-active>${escapeHtml(data?.activeName||(data?"Kein Spiel erkannt":"—"))}</b></div></article>
+  </div>`;
+}
 function gameLibraryPage(){
   if(gameLibrary.status==="loading") return `<div class="page"><div class="page-head"><div><div class="crumb">Spiele</div><h2>Spielebibliothek</h2><p>Lokale Installationen werden über Launcher-Manifeste und Startmenü-Verknüpfungen erkannt.</p></div></div><div class="card game-empty"><i data-lucide="loader-circle"></i><h3>Bibliothek wird eingelesen</h3><p>Es werden keine WindowsApps-Ordner oder gesamten Laufwerke durchsucht.</p></div></div>`;
   if(gameLibrary.status==="error") return `<div class="page"><div class="page-head"><div><div class="crumb">Spiele</div><h2>Spielebibliothek</h2><p>Die lokale Bibliothek konnte nicht geladen werden.</p></div><button class="btn btn-primary btn-sm" id="games-retry">Erneut versuchen</button></div><div class="card game-empty"><i data-lucide="triangle-alert"></i><h3>Fehler beim Laden</h3><p>${escapeHtml(gameLibrary.error)}</p></div></div>`;
@@ -3223,7 +3371,9 @@ function gameLibraryPage(){
   });
   games.sort((a,b)=>gameLibrary.sort==="launcher"
     ? a.launcher.localeCompare(b.launcher)||a.name.localeCompare(b.name)
-    : a.name.localeCompare(b.name));
+    : gameLibrary.sort==="playtime"
+      ? (window.CommandPlaytime?.forGame(b.name)?.totalMs||0)-(window.CommandPlaytime?.forGame(a.name)?.totalMs||0)||a.name.localeCompare(b.name)
+      : a.name.localeCompare(b.name));
   const pageCount=Math.max(1,Math.ceil(games.length/gameLibrary.pageSize));
   gameLibrary.page=Math.min(Math.max(1,gameLibrary.page),pageCount);
   const pageStart=(gameLibrary.page-1)*gameLibrary.pageSize;
@@ -3232,13 +3382,15 @@ function gameLibraryPage(){
     <article class="card game-card">
       <div class="game-cover">
         <div class="game-cover-fallback"><span class="game-cover-mark">${escapeHtml(gameMonogram(game.name))}</span><span class="game-cover-brand"><img src="assets/ghost-core-icon.png" alt="">GHOST CORE</span></div>
-        <img class="game-cover-image" data-game-icon="${escapeHtml(game.id)}" alt="" loading="lazy" hidden>
+        <img class="game-cover-image ${game.hasArtwork?(game.artworkKind==="icon"?"is-icon":"is-artwork"):""}" data-game-icon="${escapeHtml(game.id)}" alt="" loading="lazy" hidden>
         <span class="game-cover-launcher">${launcherLogo(game.launcher)}${escapeHtml(game.launcher)}</span>
       </div>
       <div class="game-card-body">
         <div class="game-card-title"><div><h3 title="${escapeHtml(game.name)}">${escapeHtml(game.name)}</h3><small>${escapeHtml(game.launcher)}</small></div><span class="game-status ${game.status==="missing"?"missing":""}">${game.status==="missing"?"Nicht gefunden":"Installiert"}</span></div>
+        <div class="game-playtime"><i data-lucide="clock-3"></i><span data-playtime-game="${escapeHtml(game.name)}">${escapeHtml(playtimeLabel(game.name))}</span></div>
         <div class="game-card-actions">
-          <button class="btn btn-primary btn-sm" data-game-play="${escapeHtml(game.id)}" ${game.status==="missing"?"disabled":""}><i data-lucide="play"></i>${game.status==="missing"?"Nicht gefunden":"Spielen"}</button>
+          <button class="btn btn-primary btn-sm" data-game-play="${escapeHtml(game.id)}" aria-label="${escapeHtml(game.name)} spielen" ${game.status==="missing"?"disabled":""}><i data-lucide="play"></i>${game.status==="missing"?"Nicht gefunden":"Spielen"}</button>
+          <button class="btn btn-ghost btn-sm" data-game-dna="${escapeHtml(game.id)}" aria-label="Game DNA für ${escapeHtml(game.name)}" title="Game DNA"><i data-lucide="activity"></i>DNA</button>
           <button class="btn btn-ghost btn-sm" data-game-settings="${escapeHtml(game.id)}" aria-label="Einstellungen für ${escapeHtml(game.name)}"><i data-lucide="sliders-horizontal"></i></button>
         </div>
       </div>
@@ -3248,7 +3400,8 @@ function gameLibraryPage(){
   const rangeStart=games.length?pageStart+1:0;
   const rangeEnd=Math.min(pageStart+gameLibrary.pageSize,games.length);
   return `<div class="page">
-    <div class="card library-banner"><div class="library-banner-copy"><div class="dashboard-kicker"><i data-lucide="library"></i>Deine Games. Dein Gerät.</div><h2>Spielebibliothek</h2><p>Lokale Spiele erkennen, organisieren und mit einem Klick starten.</p></div><div class="library-banner-icon"><i data-lucide="gamepad-2"></i></div></div>
+    <div class="card library-banner"><div class="library-banner-copy"><div class="dashboard-kicker"><i data-lucide="library"></i>Deine Games. Dein Gerät.</div><h2>Game Hub</h2><p>Spiele starten und die von Ghost Core erfasste Spielzeit ansehen.</p></div><div class="library-banner-icon"><i data-lucide="gamepad-2"></i></div></div>
+    ${gameHubSummary()}
     <div class="library-kpis">
       <div class="card library-kpi"><span class="library-kpi-icon"><i data-lucide="library"></i></span><div><b>${gameLibrary.games.length}</b><small>Spiele in deiner Bibliothek</small></div></div>
       <div class="card library-kpi"><span class="library-kpi-icon"><i data-lucide="circle-check"></i></span><div><b>${installedCount}</b><small>Installiert und startbereit</small></div></div>
@@ -3259,7 +3412,7 @@ function gameLibraryPage(){
       <label>Launcher<select class="select" id="games-launcher">${launchers.map(name=>`<option value="${escapeHtml(name)}" ${name===gameLibrary.launcher?"selected":""}>${escapeHtml(name)}</option>`).join("")}</select></label>
       <label>Status<select class="select" id="games-status"><option value="all" ${gameLibrary.statusFilter==="all"?"selected":""}>Alle</option><option value="installed" ${gameLibrary.statusFilter==="installed"?"selected":""}>Installiert (${installedCount})</option><option value="missing" ${gameLibrary.statusFilter==="missing"?"selected":""}>Nicht gefunden (${missingCount})</option></select></label>
       <span class="spacer"></span>
-      <label>Sortierung<select class="select" id="games-sort"><option value="name" ${gameLibrary.sort==="name"?"selected":""}>Name</option><option value="launcher" ${gameLibrary.sort==="launcher"?"selected":""}>Launcher</option></select></label>
+      <label>Sortierung<select class="select" id="games-sort"><option value="name" ${gameLibrary.sort==="name"?"selected":""}>Name</option><option value="launcher" ${gameLibrary.sort==="launcher"?"selected":""}>Launcher</option><option value="playtime" ${gameLibrary.sort==="playtime"?"selected":""}>Spielzeit</option></select></label>
     </div>
     <div class="game-grid">${cards}</div>
     <div class="library-pagination"><span><b>${rangeStart}–${rangeEnd}</b> von <b>${games.length}</b> Spielen${search?" · Suche aktiv":""}</span><div class="library-pagination-actions"><button class="btn btn-ghost btn-sm" id="games-prev" ${gameLibrary.page<=1?"disabled":""}><i data-lucide="chevron-left"></i>Zurück</button><span>Seite ${gameLibrary.page} / ${pageCount}</span><button class="btn btn-ghost btn-sm" id="games-next" ${gameLibrary.page>=pageCount?"disabled":""}>Weiter<i data-lucide="chevron-right"></i></button></div></div>
@@ -3274,31 +3427,88 @@ function renderGameLibrary(){
   icons(); bind("library");
   loadVisibleGameIcons();
 }
+const gameIconPending=new Map();
+const hubArtworkRequests=new Map(),hubArtworkQueue=[];
+let hubArtworkWorkers=0;
+function requestHubArtwork(id){
+  if(hubArtworkRequests.has(id)) return hubArtworkRequests.get(id);
+  const game=gameLibrary.games.find(item=>item.id===id);
+  if(!game||!window.ghostGames?.getArtwork) return Promise.resolve(null);
+  const promise=new Promise(resolve=>hubArtworkQueue.push({id,resolve}));
+  hubArtworkRequests.set(id,promise);
+  while(hubArtworkWorkers<3&&hubArtworkQueue.length){
+    const task=hubArtworkQueue.shift();hubArtworkWorkers++;
+    window.ghostGames.getArtwork(task.id).catch(()=>null).then(task.resolve).finally(()=>{
+      hubArtworkWorkers--;
+      if(hubArtworkQueue.length){
+        const next=hubArtworkQueue.shift();
+        requestHubArtworkWorker(next);
+      }
+    });
+  }
+  return promise;
+}
+function requestHubArtworkWorker(task){
+  hubArtworkWorkers++;
+  window.ghostGames.getArtwork(task.id).catch(()=>null).then(task.resolve).finally(()=>{
+    hubArtworkWorkers--;
+    if(hubArtworkQueue.length) requestHubArtworkWorker(hubArtworkQueue.shift());
+  });
+}
+async function loadGameIcon(id){
+  if(gameLibrary.iconCache.has(id)) return gameLibrary.iconCache.get(id);
+  if(gameIconPending.has(id)) return gameIconPending.get(id);
+  if(!window.ghostGames) return "";
+  const pending=window.ghostGames.getIcon(id).then(data=>{
+    if(typeof data!=="string"||data.length>280*1024) return "";
+    gameLibrary.iconCache.set(id,data);
+    while(gameLibrary.iconCache.size>GAME_ICON_CACHE_LIMIT) gameLibrary.iconCache.delete(gameLibrary.iconCache.keys().next().value);
+    return data;
+  }).catch(error=>{console.warn("Spielsymbol konnte nicht geladen werden:",error.message);return "";})
+    .finally(()=>gameIconPending.delete(id));
+  gameIconPending.set(id,pending);
+  return pending;
+}
 function loadVisibleGameIcons(){
   const images=Array.from(document.querySelectorAll("[data-game-icon]"));
   const queue=images.slice();
   const applyIcon=(image,data)=>{
     if(!data||!/^data:image\/(?:png|jpeg);base64,/.test(data)) return;
+    image.onload=()=>{
+      const portrait=image.naturalHeight>image.naturalWidth*1.12;
+      image.classList.toggle("is-portrait",portrait);
+      if(portrait) image.parentElement?.style.setProperty("--cover-image",`url("${data}")`);
+    };
     image.src=data;
     image.hidden=false;
     const fallback=image.parentElement?.querySelector(".game-cover-fallback");
     if(fallback) fallback.hidden=true;
   };
+  const upgrade=image=>{
+    void requestHubArtwork(image.dataset.gameIcon).then(art=>{
+      if(!art?.data) return;
+      const current=Array.from(document.querySelectorAll("[data-game-icon]")).find(item=>item.dataset.gameIcon===image.dataset.gameIcon);
+      if(!current) return;
+      current.dataset.artworkLoaded="true";
+      current.classList.remove("is-icon","is-portrait","is-artwork");
+      current.classList.add(art.kind==="icon"?"is-icon":"is-artwork");
+      applyIcon(current,art.data);
+    });
+  };
   for(const image of images){
     const cached=gameLibrary.iconCache.get(image.dataset.gameIcon);
     if(cached) applyIcon(image,cached);
+    upgrade(image);
   }
-  const workers=Array.from({length:Math.min(4,queue.length)},async()=>{
+  const workers=Array.from({length:Math.min(6,queue.length)},async()=>{
     while(queue.length){
       const image=queue.shift();
       if(!image||gameLibrary.iconCache.has(image.dataset.gameIcon)) continue;
       try{
-        const data=await window.ghostGames.getIcon(image.dataset.gameIcon);
+        const data=await loadGameIcon(image.dataset.gameIcon);
         if(typeof data==="string"&&data.length<=280*1024){
-          gameLibrary.iconCache.set(image.dataset.gameIcon,data);
-          while(gameLibrary.iconCache.size>GAME_ICON_CACHE_LIMIT) gameLibrary.iconCache.delete(gameLibrary.iconCache.keys().next().value);
           const current=Array.from(document.querySelectorAll("[data-game-icon]")).find(item=>item.dataset.gameIcon===image.dataset.gameIcon);
-          if(current) applyIcon(current,data);
+          if(current&&!current.dataset.artworkLoaded) applyIcon(current,data);
         }
       }catch(error){
         console.warn(`Spielsymbol für ${image.dataset.gameIcon} konnte nicht geladen werden: ${error.message}`);
@@ -3307,7 +3517,10 @@ function loadVisibleGameIcons(){
   });
   Promise.all(workers).catch(error=>console.error("Spielsymbole konnten nicht geladen werden.",error));
 }
-async function loadGameLibrary(){
+let gameLibraryLoadPromise=null;
+function loadGameLibrary(){
+  if(gameLibraryLoadPromise) return gameLibraryLoadPromise;
+  gameLibraryLoadPromise=(async()=>{
   gameLibrary.status="loading"; gameLibrary.error=""; renderGameLibrary();
   try{
     const [games,hiddenCount]=await Promise.all([
@@ -3323,6 +3536,9 @@ async function loadGameLibrary(){
     gameLibrary.error=error.message||"Unbekannter Fehler beim Erkennen der Spiele.";
   }
   renderNav(); renderGameLibrary();
+  if(state.page==="gamemode") renderGameModePage();
+  })().finally(()=>{gameLibraryLoadPromise=null;});
+  return gameLibraryLoadPromise;
 }
 async function addLibraryGame(){
   try{
@@ -3564,8 +3780,25 @@ function refreshCurrentScanPage(){
   if(!content) return;
   const page=state.page;
   if(page!=="dashboard"&&page!=="system"&&page!=="check"&&page!=="tweaks"&&!PAGES[page]) return;
+  if(page==="dashboard"&&systemScan.status==="scanning"){
+    const progress=content.querySelector(".dashboard-hero .scan-progress");
+    if(progress&&progress.querySelector(".scan-progress-bar")&&progress.querySelector(".scan-progress-row span")){
+      progress.querySelector(".scan-progress-row span").textContent=systemScan.progressLabel;
+      const bar=progress.querySelector(".scan-progress-bar");
+      bar.setAttribute("aria-valuenow",String(systemScan.progress));
+      bar.querySelector("i").style.width=`${systemScan.progress}%`;
+      updateDashboardScanSteps(progress);
+      return;
+    }
+  }
+  if(page==="check"&&systemScan.status==="scanning"&&content.querySelector(".scan-studio[data-scan-state=scanning]")){
+    updateScanStudioProgress();
+    return;
+  }
   const scrollTop=content.scrollTop;
+  const scopeOpen=page==="check"&&content.querySelector(".scan-scope")?.open;
   content.innerHTML=page==="dashboard"?dashboard():page==="system"?systemPage():page==="check"?checkPage():page==="tweaks"?tweaksOverviewPage():page==="gaming"?gamingPage():tweakPage(page);
+  if(scopeOpen&&page==="check") content.querySelector(".scan-scope").open=true;
   content.scrollTop=scrollTop;
   renderNav(); icons(); bind(page);
 }
@@ -3585,15 +3818,9 @@ async function runSystemScan(){
     systemScan.progressLabel=progress.label||"System wird geprüft";
     refreshCurrentScanPage();
   });
-  const startedAt=Date.now();
   systemScan.promise=(async()=>{
     try{
-      const [result]=await Promise.all([
-        window.ghostSystem.scanSystem(),
-        new Promise(resolve=>setTimeout(resolve,10000)),
-      ]);
-      const remaining=Math.max(0,10000-(Date.now()-startedAt));
-      if(remaining>0) await new Promise(resolve=>setTimeout(resolve,remaining));
+      const result=await window.ghostSystem.scanSystem();
       systemScan.result=result;
       systemScan.status="complete";
       systemScan.progress=100;
@@ -3618,20 +3845,32 @@ async function runSystemScan(){
 }
 
 /* ---------- Dashboard ---------- */
+function dashboardScanStep(){
+  if(systemScan.status==="complete") return 3;
+  if(systemScan.status!=="scanning") return -1;
+  return systemScan.progress>=92?2:systemScan.progress>=72?1:0;
+}
+function updateDashboardScanSteps(root){
+  const step=dashboardScanStep();
+  root.querySelectorAll("[data-scan-step]").forEach(el=>{
+    const index=Number(el.dataset.scanStep);
+    el.classList.toggle("is-done",index<step);
+    el.classList.toggle("is-current",index===step);
+    if(index===step) el.setAttribute("aria-current","step"); else el.removeAttribute("aria-current");
+  });
+}
+function dashboardScanSteps(){
+  const step=dashboardScanStep();
+  return `<div class="dashboard-scan-steps" aria-label="Scan-Ablauf">${["Daten lesen","Auswerten","Ergebnis vorbereiten"].map((label,index)=>
+    `<span data-scan-step="${index}" class="${index<step?"is-done":index===step?"is-current":""}" ${index===step?'aria-current="step"':""}><i></i>${label}</span>`).join("")}</div>`;
+}
 function dashboard(){
-  const C=2*Math.PI*64;
-  const result=systemScan.result;
+  const result=systemScan.status==="complete"?systemScan.result:null;
   const scanned=result?.system;
-  const score=result?.score.value;
-  const offset=score===null||score===undefined?C:C*(1-score/100);
   const measured=result?.checks.filter(check=>check.status!=="unknown").length||0;
-  const applied=result?.checks.filter(check=>check.status==="applied").length||0;
   const memoryFreePercent=scanned?.memory?.totalBytes>0?scanned.memory.freeBytes/scanned.memory.totalBytes*100:null;
   const diskFreeGB=scanned?.systemDrive?.freeBytes!==null&&scanned?.systemDrive?.freeBytes!==undefined?scanned.systemDrive.freeBytes/(1024**3):null;
   const diskFreePercent=scanned?.systemDrive?.sizeBytes>0?scanned.systemDrive.freeBytes/scanned.systemDrive.sizeBytes*100:null;
-  const scoreTone=score===null||score===undefined?"#8b5cf6":score>=80?"#34d399":score>=55?"#fbbf24":"#fb7185";
-  const scoreLabel=score===null||score===undefined?"Scan läuft":score>=80?"Guter Zustand":score>=55?"Im Blick behalten":"Handlungsbedarf";
-  const scoreClass=score===null||score===undefined?"":score>=80?"good":score>=55?"warn":"low";
   const systemRows=[
     ["cpu","Prozessor",scanned?`${scanned.cpuName}${scanned.cpuCores?` · ${scanned.cpuCores} Kerne/${scanned.cpuThreads} Threads`:""}`:"Scan läuft …"],
     ["activity","CPU-Auslastung",scanned?.cpuLoadPercent!==null&&scanned?.cpuLoadPercent!==undefined?`${scanned.cpuLoadPercent} % Momentaufnahme`:"Nicht verfügbar"],
@@ -3679,7 +3918,7 @@ function dashboard(){
     : null;
   const chartKey=state.dashboardMetric==="gpuLoadPercent"?"gpuLoadPercent":"cpuLoadPercent";
   const chartTitle=chartKey==="cpuLoadPercent"?"CPU-Auslastung":"GPU-Auslastung";
-  const chartValues=systemScan.history.filter(item=>
+  const chartValues=(result?systemScan.history:[]).filter(item=>
     Number.isFinite(item[chartKey])&&item[chartKey]>=0&&item[chartKey]<=100&&Number.isFinite(Date.parse(item.scannedAt))).slice(-24);
   const chartMarkup=chartValues.length
     ? `<div class="chart-wrap" role="img" aria-label="${chartTitle} in ${chartValues.length} letzten Scan-Messungen">${chartValues.map(item=>`<i class="chart-bar" style="height:${Math.max(3,item[chartKey])}%" title="${escapeHtml(new Date(item.scannedAt).toLocaleString())}: ${item[chartKey]} %"></i>`).join("")}</div><p class="resource-sub">${chartValues.length<2?"Noch wenige Messpunkte; jeder Balken entspricht einem gespeicherten Scan.":`${chartValues.length} gespeicherte Scans · jeweils ${escapeHtml(chartValues[0].scannedAt?new Date(chartValues[0].scannedAt).toLocaleDateString():"")} bis ${escapeHtml(new Date(chartValues[chartValues.length-1].scannedAt).toLocaleDateString())}`}</p>`
@@ -3708,30 +3947,34 @@ function dashboard(){
       ? state.recentGames.slice(0,4).map(game=>`<div class="dashboard-game-row"><span class="dashboard-game-logo">${launcherLogo(game.launcher)}</span><div class="dashboard-game-copy"><b>${escapeHtml(game.name)}</b><small>${escapeHtml(game.launcher)}${game.lastPlayedAt?` · ${escapeHtml(new Date(game.lastPlayedAt).toLocaleString())}`:""}</small></div><button class="btn btn-ghost btn-sm" data-dashboard-play="${escapeHtml(game.id)}" aria-label="${escapeHtml(game.name)} starten"><i data-lucide="play"></i></button></div>`).join("")
       : `<div class="chart-empty">Noch keine zuletzt gestarteten Spiele. Spielebibliothek öffnen und ein Spiel starten.</div>`;
   return `<div class="page">
-    <div class="page-head dashboard-head"><div>
-      <div class="crumb"><i data-lucide="home"></i>GHOST CORE / SYSTEMÜBERSICHT</div>
-      <h2>Guten Tag, ${escapeHtml(state.user)}</h2>
-      <p>Dein PC-Status, erkannte Auffälligkeiten und konkrete nächste Schritte – alles lokal geprüft.</p>
-    </div><div class="head-actions">
-      <button class="btn btn-ghost btn-sm" id="scan-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Scan läuft":"System erneut scannen"}</button>
-    </div></div>
+    <section class="command-hero" aria-label="Command Center">
+      <div class="command-head"><div>
+        <div class="command-eyebrow"><i data-lucide="layout-dashboard"></i> GHOST CORE</div>
+        <h2>Command Center</h2>
+        <p>Willkommen, ${escapeHtml(state.user)}. Hier findest du deine Spiele und wichtigsten Bereiche auf einen Blick.</p>
+      </div><button class="btn btn-ghost btn-sm" id="scan-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Scan läuft":"System erneut scannen"}</button></div>
+      <div class="command-quick-grid">
+        <button class="command-quick" type="button" data-command-go="library"><span class="command-quick-icon"><i data-lucide="library"></i></span><span><b>Game Hub</b><small>Heute <em data-playtime-today>${window.CommandPlaytime?.format(window.CommandPlaytime.data?.todayMs)??"—"}</em></small></span><i data-lucide="arrow-up-right"></i></button>
+        <button class="command-quick" type="button" data-command-go="gamemode"><span class="command-quick-icon"><i data-lucide="zap"></i></span><span><b>Game Mode</b><small>Spielprofile öffnen</small></span><i data-lucide="arrow-up-right"></i></button>
+        <button class="command-quick" type="button" data-command-go="messages"><span class="command-quick-icon"><i data-lucide="messages-square"></i></span><span><b>Nachrichten</b><small>Chats und Freunde</small></span><i data-lucide="arrow-up-right"></i></button>
+        <button class="command-quick" type="button" data-command-notifications><span class="command-quick-icon"><i data-lucide="bell"></i></span><span><b>Benachrichtigungen</b><small>Meldungen ansehen</small></span><i data-lucide="arrow-up-right"></i></button>
+      </div>
+    </section>
+    <div class="command-section-title"><div><span>DEIN GERÄT</span><h3>Systemübersicht</h3></div><i data-lucide="activity"></i></div>
 
     <div class="dash-grid">
-      <section class="card dashboard-hero">
-        <div class="score">
-          <svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="64" fill="none" stroke="#221d31" stroke-width="10"/>
-          <circle id="ring" cx="75" cy="75" r="64" fill="none" stroke="${scoreTone}" stroke-width="10" stroke-linecap="round"
-            stroke-dasharray="${C}" stroke-dashoffset="${offset}" style="transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 8px ${scoreTone}88)"/></svg>
-          <div class="val"><b class="mono">${score===null||score===undefined?"—":score}</b><span>System-Score</span></div>
-        </div>
+      <section class="card dashboard-hero dashboard-scan-hero ${systemScan.status==="scanning"?"is-scanning":""}">
+        <div class="dashboard-scan-emblem" aria-hidden="true"><div><i data-lucide="${systemScan.status==="error"?"circle-alert":result?"check":"scan-line"}"></i></div></div>
         <div class="dashboard-copy">
-          <span class="dashboard-kicker">System-Check</span>
-          <h3>${score===null||score===undefined?"Dein System wird geprüft":score>=80?"Dein System läuft gut":score>=55?"Ein paar Dinge im Blick behalten":"Dein System braucht Aufmerksamkeit"}</h3>
-          <p>${escapeHtml(result?.score.note||"Ghost Core liest Hardware-, Speicher- und Windows-Daten. Es werden keine Tweaks automatisch angewendet.")}</p>
-          <div class="dashboard-meta"><span class="health-pill ${scoreClass}"><i data-lucide="${score===null||score===undefined?"loader-circle":score>=80?"shield-check":score>=55?"triangle-alert":"circle-alert"}"></i>${scoreLabel}</span><span>${result?`${measured} Einstellungen erkannt · ${applied} Zielwerte gesetzt`:"Der Scan läuft lokal im Hintergrund."}</span></div>
-          ${systemScan.status==="scanning"?`<div class="scan-progress"><div class="scan-progress-row"><span>${escapeHtml(systemScan.progressLabel)}</span><b>${systemScan.progress}%</b></div><div class="scan-progress-bar" role="progressbar" aria-valuenow="${systemScan.progress}" aria-valuemin="0" aria-valuemax="100"><i style="width:${systemScan.progress}%"></i></div></div>`:""}
+          <span class="dashboard-kicker">Systemübersicht</span>
+          <h3>${systemScan.status==="error"?"Scan unterbrochen":result?"Systemprüfung abgeschlossen":systemScan.status==="scanning"?"Dein System wird geprüft":"Systemprüfung bereit"}</h3>
+          <p>${result?"Die verfügbaren Messwerte und Hinweise stehen in der Übersicht.":systemScan.status==="error"?escapeHtml(systemScan.error||"Bitte erneut scannen."):"Ghost Core erfasst lokale Systemdaten und bereitet die Ergebnisse auf."}</p>
+          <div class="scan-progress">
+            ${dashboardScanSteps()}
+            ${systemScan.status==="scanning"?`<div class="scan-progress-row"><span>${escapeHtml(systemScan.progressLabel)}</span></div><div class="scan-progress-bar" role="progressbar" aria-label="System-Scan" aria-valuenow="${systemScan.progress}" aria-valuemin="0" aria-valuemax="100"><i style="width:${systemScan.progress}%"></i></div>`:""}
+          </div>
         </div>
-        <div class="dashboard-score-meta"><b>${result?`${result.score.factorsMeasured} / ${result.score.factorsTotal} Faktoren`:"Messung läuft"}</b>${result?`Letzter Scan<br>${escapeHtml(new Date(result.scannedAt).toLocaleString())}`:"Messwerte werden gesammelt"}<br>Score ist kein FPS-Test</div>
+        <div class="dashboard-score-meta">${result?`<b>${result.score.factorsMeasured} / ${result.score.factorsTotal} Faktoren</b><span>Zuletzt geprüft<br>${escapeHtml(new Date(result.scannedAt).toLocaleString("de-DE"))}</span>`:`<b>${systemScan.status==="error"?"Ergebnis fehlt":systemScan.status==="scanning"?"Scan aktiv":"Bereit"}</b><span>Lokale Prüfung</span>`}</div>
       </section>
 
       <div class="dashboard-kpis">
@@ -3801,7 +4044,7 @@ function dashboard(){
       </section>
 
       <section class="card dashboard-wide-card">
-        <div class="card-title"><b>Laufwerke</b><span>${scanned?.drives?.length||0} erkannt</span></div>
+        <div class="card-title"><b>Laufwerke</b><span>${scanned?`${scanned.drives?.length||0} erkannt`:"Wird ermittelt"}</span></div>
         ${drives}
       </section>
 
@@ -3919,6 +4162,8 @@ async function refreshTweakState(){
 }
 async function applySelectedTweaks(){
   if(!window.ghostTweaks||tweakUI.busy||!tweakUI.selected.size) return;
+  const operationStarted=performance.now();
+  let applyDuration=null, verifyDuration=null;
   const ids=[...tweakUI.selected];
   const titles=ids.map(id=>tweakUI.catalog.find(item=>item.id===id)?.title||id);
   tweakUI.busy=true;
@@ -3931,12 +4176,15 @@ async function applySelectedTweaks(){
   });
   try{
     const result=await window.ghostTweaks.apply(ids);
+    applyDuration=performance.now()-operationStarted;
     if(!Array.isArray(result?.applied)) throw new Error("Windows meldete kein gültiges Anwendungsergebnis.");
     if(ids.some(id=>!result.applied.includes(id))) throw new Error("Windows meldete, dass nicht alle ausgewählten Tweaks angewendet wurden.");
     result.applied.forEach(id=>tweakUI.selected.delete(id));
     Object.assign(appDialogState,{title:"Angewendet – Windows wird geprüft",message:"Die Registry-Werte wurden geschrieben. Ghost Core liest die unterstützten Einstellungen jetzt erneut aus Windows."});
     renderAppDialog();
+    const verifyStarted=performance.now();
     const warnings=await refreshTweakState();
+    verifyDuration=performance.now()-verifyStarted;
     const verificationFailed=systemScan.status!=="complete"||!systemScan.result||
       result.applied.some(id=>{
         const item=tweakUI.catalog.find(tweak=>tweak.id===id);
@@ -3944,6 +4192,8 @@ async function applySelectedTweaks(){
       });
     const report=[
       `Angewendet: ${result.applied.length}`,
+      `Anwenden: ${formatOperationTime(applyDuration)} · Prüfung: ${formatOperationTime(verifyDuration)}`,
+      `Gesamtdauer: ${formatOperationTime(performance.now()-operationStarted)}`,
       ...result.applied.map(id=>`• ${tweakUI.catalog.find(item=>item.id===id)?.title||id}`),
       ...warnings,
       verificationFailed&&!warnings.length?"Der Zielzustand konnte nicht vollständig durch Windows bestätigt werden.":"",
@@ -3967,7 +4217,7 @@ async function applySelectedTweaks(){
       status:detected.length?"warning":"error",
       title:detected.length?"Teiländerungen erkannt":"Tweaks nicht angewendet",
       message:detected.length?"Der Vorgang meldete einen Fehler, aber Windows erkennt einige Zielwerte als angewendet.":"Der Vorgang wurde nicht als erfolgreich bestätigt.",
-      detail:[tweakUI.error,...detected.map(id=>`Als angewendet erkannt: ${tweakUI.catalog.find(item=>item.id===id)?.title||id}`),...warnings,"Bei einem Fehler können einzelne Registry-Werte betroffen sein; die erneute Messung oben zeigt den erkannten Zustand."].join("\n"),
+      detail:[tweakUI.error,`Gesamtdauer: ${formatOperationTime(performance.now()-operationStarted)}`,...detected.map(id=>`Als angewendet erkannt: ${tweakUI.catalog.find(item=>item.id===id)?.title||id}`),...warnings,"Bei einem Fehler können einzelne Registry-Werte betroffen sein; die erneute Messung oben zeigt den erkannten Zustand."].join("\n"),
     });
   }finally{
     tweakUI.busy=false;
@@ -4547,27 +4797,32 @@ function networkLiveMetrics(){
 }
 function networkChart(){
   if(!networkState.samples.length) return `<div class="network-empty">Noch keine Live-Messpunkte. Öffne den Scanner und starte eine Messung.</div>`;
-  const width=600,height=160,left=42,right=12,top=10,bottom=20,plotW=width-left-right,plotH=height-top-bottom;
+  const width=760,height=240,left=54,right=18,top=16,bottom=34,plotW=width-left-right,plotH=height-top-bottom;
   const items=sample=>[sample.gateway,...(sample.endpoints||[]),...(sample.dns||[])];
   const latest=items(networkState.samples.at(-1));
   const ids=[...new Set(latest.map(item=>item.id))];
   const colors=["#a78bfa","#38bdf8","#f472b6","#34d399","#fbbf24","#fb7185"];
-  const maxObserved=Math.max(50,...networkState.samples.flatMap(sample=>items(sample).map(item=>item.latencyMs).filter(Number.isFinite)));
-  const maxValue=Math.min(500,Math.ceil(maxObserved/50)*50);
+  const valid=value=>Number.isFinite(value)&&value>=0;
+  const maxObserved=Math.max(10,...networkState.samples.flatMap(sample=>items(sample).map(item=>item.latencyMs).filter(valid)));
+  const roughStep=maxObserved/4;
+  const magnitude=10**Math.floor(Math.log10(roughStep));
+  const step=[1,2,5,10].find(n=>n*magnitude>=roughStep)*magnitude;
+  const maxValue=step*4;
   const paths=ids.map((id,index)=>{
     let segments=[],current=[];
     networkState.samples.forEach((sample,sampleIndex)=>{
       const value=items(sample).find(item=>item.id===id)?.latencyMs;
-      if(Number.isFinite(value)) current.push({x:left+(networkState.samples.length===1?plotW:sampleIndex/(networkState.samples.length-1)*plotW),y:top+plotH-Math.min(maxValue,value)/maxValue*plotH});
+      if(valid(value)) current.push({x:left+(networkState.samples.length===1?plotW:sampleIndex/(networkState.samples.length-1)*plotW),y:top+plotH-value/maxValue*plotH});
       else if(current.length){segments.push(current);current=[];}
     });
     if(current.length) segments.push(current);
     const d=segments.map(segment=>segment.map((point,pointIndex)=>`${pointIndex?"L":"M"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ")).join(" ");
     const title=latest.find(item=>item.id===id)?.title||id;
-    return {id,title,color:colors[index%colors.length],d};
+    return {id,title,color:colors[index%colors.length],d,segments};
   });
-  const grids=[0,1,2,3,4].map(index=>{const y=top+index*plotH/4;const value=Math.round(maxValue*(1-index/4));return `<line class="network-chart-grid" x1="${left}" y1="${y}" x2="${width-right}" y2="${y}"/><text class="network-chart-label" x="2" y="${y+3}">${value}</text>`}).join("");
-  return `<svg class="network-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Live-Latenzverlauf in Millisekunden. Werte über ${maxValue} Millisekunden werden am Diagrammrand begrenzt.">${grids}${paths.map(line=>line.d?`<path class="network-chart-line" d="${line.d}" stroke="${line.color}" style="color:${line.color}"/>`:"").join("")}</svg><div class="network-chart-legend">${paths.map(line=>`<span style="--series-color:${line.color}"><i></i>${escapeHtml(line.title)}</span>`).join("")}</div>`;
+  const grids=[0,1,2,3,4].map(index=>{const y=top+index*plotH/4;const value=step*(4-index);return `<line class="network-chart-grid" x1="${left}" y1="${y}" x2="${width-right}" y2="${y}"/><text class="network-chart-label" text-anchor="end" x="${left-9}" y="${y+4}">${Number(value.toPrecision(5))}</text>`}).join("");
+  const series=paths.map(line=>`${line.d?`<path class="network-chart-line" d="${line.d}" stroke="${line.color}" style="color:${line.color}"/>`:""}${line.segments.map(segment=>{const point=segment.at(-1);return `<circle class="network-chart-point" cx="${point.x}" cy="${point.y}" r="3.5" fill="${line.color}"/>`}).join("")}`).join("");
+  return `<svg class="network-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Latenzverlauf in Millisekunden, Skala bis ${maxValue} ms.">${grids}${series}<text class="network-chart-label" x="${left}" y="${height-7}">Ältere Messungen</text><text class="network-chart-label" text-anchor="end" x="${width-right}" y="${height-7}">Neueste Messung</text></svg><div class="network-chart-legend">${paths.map(line=>`<span style="--series-color:${line.color}"><i></i>${escapeHtml(line.title)}</span>`).join("")}</div>`;
 }
 function networkTestsPage(){
   const results=networkState.tests?.tests||[];
@@ -4590,6 +4845,19 @@ function networkSelectedAdapter(){
   return adapters.find(adapter=>adapter.interfaceGuid===networkState.selectedAdapterGuid)||
     adapters.find(adapter=>adapter.status.toLowerCase()==="up"&&adapter.interfaceGuid&&Number.isInteger(adapter.interfaceIndex))||null;
 }
+function networkPerformancePreset(id,adapter){
+  if(!adapter||String(adapter.status).toLowerCase()!=="up") return null;
+  if(id==="stable"&&["Enabled","Disabled"].includes(adapter.powerManagement?.allowComputerToTurnOffDevice))
+    return {kind:"power",values:{enabled:false},current:adapter.powerManagement.allowComputerToTurnOffDevice==="Disabled"};
+  if(id==="gaming"&&/^(?:802\.3|ethernet)$/i.test(String(adapter.mediaType||""))&&Number.isInteger(adapter.ipv4Mtu))
+    return {kind:"mtu",values:{mtu:1500},current:adapter.ipv4Mtu===1500};
+  return null;
+}
+function applyNetworkPreset(id){
+  const preset=networkPerformancePreset(id,networkSelectedAdapter());
+  if(!preset||preset.current||networkState.scan?.isAdministrator!==true) return;
+  void applyNetworkSetting(preset.kind,preset.values);
+}
 function networkTweaksPage(){
   const adapter=networkSelectedAdapter();
   const adapters=(networkState.scan?.adapters||[]).filter(item=>item.interfaceGuid&&Number.isInteger(item.interfaceIndex));
@@ -4610,8 +4878,11 @@ function networkTweaksPage(){
   const selectedPreset=networkState.dnsPresets.find(preset=>preset.id===networkState.selectedDnsPreset)||networkState.dnsPresets[0];
   const currentDns=adapter?[...adapter.ipv4Dns,...adapter.ipv6Dns].join(", ")||"Automatisch / nicht verfügbar":"Nicht verfügbar";
   return `<div class="network-grid">
-    <section class="card network-card full"><div class="network-card-head"><div><h3>Netzwerk-Presets</h3><p>Es gibt hier bewusst noch keine pauschalen „Stabil“- oder „Gaming“-Änderungen: geeignete Werte hängen von Adapter, Treiber und Netzwerk ab. Ghost Core wendet deshalb nichts ohne belegte, sichere Option an.</p></div></div>
-      <div class="network-preset-grid"><article class="network-preset card"><div class="network-preset-head"><i data-lucide="shield-check"></i><h3>Stabil</h3></div><p>Ein geprüftes, adapterübergreifend sicheres Preset ist noch nicht verfügbar.</p><div class="network-preset-foot"><span class="network-soon"><b>Coming Soon</b><span>Keine Änderungen werden vorgenommen.</span></span><button class="btn btn-ghost btn-sm" disabled>Coming Soon</button></div></article><article class="network-preset card"><div class="network-preset-head"><i data-lucide="gamepad-2"></i><h3>Gaming</h3></div><p>Ein Preset mit verifizierten Gaming-Vorteilen ohne allgemeine Ping- oder FPS-Versprechen ist noch nicht verfügbar.</p><div class="network-preset-foot"><span class="network-soon"><b>Coming Soon</b><span>Keine Änderungen werden vorgenommen.</span></span><button class="btn btn-ghost btn-sm" disabled>Coming Soon</button></div></article></div>
+    <section class="card network-card full"><div class="network-card-head"><div><h3>Netzwerk-Presets</h3><p>Wähle einen Adapter und prüfe die Änderungen vor dem Anwenden. Windows-Werte werden gesichert und bei fehlender Bestätigung zurückgesetzt.</p></div></div>
+      <div class="network-preset-grid">${[["stable","shield-check","Stabil","Verhindert, dass Windows den ausgewählten Adapter zum Energiesparen ausschaltet. Kann den Stromverbrauch erhöhen."],["gaming","gamepad-2","Gaming","Setzt die IPv4-MTU eines Ethernet-Adapters auf 1500 Byte. Nur verwenden, wenn deine Verbindung diesen Wert unterstützt. Ein niedrigerer Ping ist nicht garantiert."]].map(([id,icon,label,description])=>{
+        const preset=networkPerformancePreset(id,adapter), available=!!preset&&elevated&&!busy;
+        return `<article class="network-preset card"><div class="network-preset-head"><i data-lucide="${icon}"></i><h3>${label}</h3></div><p>${description}</p><div class="network-preset-foot"><span class="network-state ${preset?.current?"passed":"unavailable"}">${preset?.current?"Wert bereits gesetzt":!preset?"Adapter nicht unterstützt":!elevated?"Administratorrechte nötig":"Bereit"}</span><button class="btn btn-primary btn-sm" data-network-preset="${id}" ${!available||preset.current?"disabled":""}>Anwenden</button></div></article>`;
+      }).join("")}</div>
     </section>
     <section class="card network-card full"><div class="network-card-head"><div><h3>Netzwerkadapter wählen</h3><p>Änderungen gelten ausschließlich für den ausgewählten Adapter. Beim Öffnen wird nichts automatisch geändert.</p></div><span class="network-state ${elevated?"passed":"warning"}">${elevated?"Administratorrechte":"Erhöhte Rechte nötig"}</span></div>
       ${networkState.configStatus==="loading"?'<div class="chart-empty">Adapterwerte werden aus Windows gelesen…</div>':""}
@@ -4653,7 +4924,7 @@ function networkMythsPage(){
 function renderNetworkPage(){
   if(state.page!=="network") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=networkPage();
+  if(!replacePageContent(networkPage())) return;
   content.scrollTop=scrollTop;
   icons(); bind("network");
 }
@@ -4727,10 +4998,10 @@ function networkApplyInput(kind){
   if(kind==="power") return {...common,kind,enabled:$("#network-power-setting")?.value==="Enabled"};
   throw new Error("Unbekannte Netzwerkaktion.");
 }
-async function applyNetworkSetting(kind){
+async function applyNetworkSetting(kind,overrides=null){
   if(networkState.changeBusy||networkState.changeState?.pending) return;
   let input;
-  try{input=networkApplyInput(kind)}catch(error){finishOperationDialog({status:"error",title:"Änderung nicht gestartet",message:error.message});return}
+  try{input={...networkApplyInput(kind),...(overrides||{})}}catch(error){finishOperationDialog({status:"error",title:"Änderung nicht gestartet",message:error.message});return}
   const adapter=networkSelectedAdapter();
   const preset=kind==="dns"?networkState.dnsPresets.find(item=>item.id===input.presetId):null;
   if(kind==="dns"&&!preset){
@@ -4988,6 +5259,68 @@ function toolIssueTone(severity){
   if(severity==="medium") return {label:"Hinweis",tone:"warn"};
   return {label:"Info",tone:"unknown"};
 }
+function scanStudioMarkup(result,warnings){
+  const status=systemScan.status;
+  const scanning=status==="scanning", complete=status==="complete", failed=status==="error";
+  const percent=scanning?Math.max(0,Math.min(100,Number(systemScan.progress)||0)):complete?100:0;
+  const title=scanning?"Systemprüfung läuft":failed?"Prüfung unterbrochen":complete?"Prüfung abgeschlossen":"Bereit für die Systemprüfung";
+  const badge=scanning?"In Arbeit":failed?"Fehler":complete?"Abgeschlossen":"Bereit";
+  const date=result?.scannedAt?new Date(result.scannedAt):null;
+  const last=date&&Number.isFinite(date.getTime())?date.toLocaleString("de-DE",{dateStyle:"medium",timeStyle:"short"}):"Noch keine Prüfung gespeichert";
+  const data=result?.system;
+  const tiles=[
+    ["cpu","Hardware",data?.cpuName||"Noch keine Daten","hardware"],
+    ["hard-drive","Laufwerke",data?.drives?.length?`${data.drives.length} erfasst`:"Noch keine Daten","drives"],
+    ["app-window","Windows",data?.osName||"Noch keine Daten","windows"],
+    ["list-filter","Hinweise",result?`${warnings.length} erfasst`:"Noch keine Daten","notes"],
+  ];
+  return `<section class="scan-studio ${failed?"scan-failed":""}" data-scan-state="${status}">
+    <div class="scan-studio-main">
+      <div class="scan-visual" aria-hidden="true">
+        <svg viewBox="0 0 120 120" class="scan-visual-ring">
+          <circle class="scan-ring-guide" cx="60" cy="60" r="57"/>
+          <circle class="scan-ring-track" cx="60" cy="60" r="47"/>
+          <circle class="scan-ring-value" cx="60" cy="60" r="47" pathLength="100"
+            stroke-dasharray="100" stroke-dashoffset="${100-percent}"/>
+        </svg>
+        <div class="scan-visual-center">${scanning?`<b data-scan-percent>${percent}%</b><small>Fortschritt</small>`:
+          `<i data-lucide="${failed?"circle-alert":complete?"check":"scan-line"}"></i><small>${badge}</small>`}</div>
+      </div>
+      <div class="scan-studio-copy">
+        <div class="scan-state-badge"><span></span>${badge}</div>
+        <h3>${title}</h3>
+        <p>${scanning?"Ghost Core sammelt die verfügbaren lokalen Systemdaten.":
+          failed?"Die Prüfung konnte nicht vollständig abgeschlossen werden.":
+          "Prüfe Hardware, Laufwerke und Windows-Zustände an einem Ort."}</p>
+        ${dashboardScanSteps()}
+        ${scanning?`<div class="scan-studio-progress" role="progressbar" aria-label="Scan-Fortschritt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+          <div class="scan-studio-progress-track"><i style="width:${percent}%"></i></div>
+          <small data-scan-label>${escapeHtml(systemScan.progressLabel)}</small></div>`:
+          `<div class="scan-studio-date"><i data-lucide="clock-3"></i>${escapeHtml(last)}</div>`}
+      </div>
+      <button class="btn btn-primary btn-sm scan-studio-action" id="check-again" type="button" ${scanning?"disabled":""}>
+        <i data-lucide="${scanning?"loader-circle":"scan-line"}"></i>${scanning?"Prüfung läuft":complete?"Erneut scannen":"Scan starten"}</button>
+    </div>
+  </section>
+  <div class="scan-section-heading"><div><h3>Ergebnisübersicht</h3><p>${!complete&&result?"Zuletzt gespeicherte Ergebnisse":"Die wichtigsten Bereiche auf einen Blick."}</p></div></div>
+  <div class="scan-summary-grid">${tiles.map(([icon,label,value,id])=>`
+    <button class="scan-summary-tile" type="button" data-scan-section="${id}" ${result?"":"disabled"}>
+      <span class="scan-tile-icon"><i data-lucide="${icon}"></i></span>
+      <span class="scan-tile-copy"><b>${label}</b><small>${escapeHtml(value)}</small></span>
+      <i class="scan-tile-arrow" data-lucide="chevron-right"></i>
+    </button>`).join("")}</div>`;
+}
+function updateScanStudioProgress(){
+  const studio=document.querySelector(".scan-studio[data-scan-state=scanning]");
+  if(!studio) return;
+  const percent=Math.max(0,Math.min(100,Number(systemScan.progress)||0));
+  studio.querySelector("[data-scan-percent]").textContent=percent+"%";
+  studio.querySelector(".scan-ring-value").style.strokeDashoffset=String(100-percent);
+  studio.querySelector(".scan-studio-progress").setAttribute("aria-valuenow",String(percent));
+  studio.querySelector(".scan-studio-progress-track i").style.width=percent+"%";
+  studio.querySelector("[data-scan-label]").textContent=systemScan.progressLabel;
+  updateDashboardScanSteps(studio);
+}
 function checkPage(){
   const result=systemScan.result;
   const scanned=result?.system;
@@ -5069,22 +5402,19 @@ function checkPage(){
   const scanError=systemScan.status==="error"
     ?`<div class="tool-callout warning" role="alert"><i data-lucide="triangle-alert"></i><span>Die letzte Prüfung ist fehlgeschlagen: ${escapeHtml(systemScan.error||"Unbekannter Fehler")}${result?" Die zuletzt erfolgreiche Messung bleibt sichtbar.":""}</span></div>`
     :"";
-  return `<div class="page">
-    <div class="page-head"><div><div class="crumb">Werkzeuge / Check</div><h2>Check</h2><p>Schreibgeschützte Windows-Diagnose. Diese Prüfung ändert keine Einstellungen.</p></div>
-      <div class="head-actions"><span class="resource-sub">${result?`Letzte Prüfung: ${escapeHtml(socialTime(result.scannedAt))}`:systemScan.status==="scanning"?"Prüfung läuft":"Noch nicht geprüft"}</span>
-      <button class="btn btn-primary btn-sm" id="check-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Wird geprüft…":"Erneut prüfen"}</button></div>
-    </div>
-    ${systemScan.status==="scanning"?`<div class="tool-callout"><i data-lucide="loader-circle"></i><span>${escapeHtml(systemScan.progressLabel)} · ${systemScan.progress} %</span></div><div class="tool-progress"><i></i></div>`:""}
+  return `<div class="page scan-page">
+    <div class="page-head"><div><div class="crumb">Werkzeuge / Check</div><h2>System-Check</h2><p>Deine lokalen Systemdaten übersichtlich an einem Ort.</p></div></div>
+    ${scanStudioMarkup(result,warnings)}
     ${scanError}
-    <section class="card tool-card full" style="margin-bottom:14px"><div class="tool-card-head"><h3>Erkannte Hinweise</h3><i data-lucide="${warnings.length?"triangle-alert":"shield-check"}"></i></div><div class="tool-list">${issuesMarkup}</div></section>
+    <section class="card tool-card full scan-detail-card" id="scan-detail-notes"><div class="tool-card-head"><h3>Erkannte Hinweise</h3><i data-lucide="${warnings.length?"triangle-alert":"list-checks"}"></i></div><div class="tool-list">${issuesMarkup}</div></section>
     <div class="tool-grid">
       <section class="card tool-card"><div class="tool-card-head"><h3>Sicherheit & Firmware</h3><i data-lucide="shield"></i></div><div class="tool-list">${security}${firmware}</div></section>
-      <section class="card tool-card"><div class="tool-card-head"><h3>Hardware</h3><i data-lucide="cpu"></i></div><div class="tool-list">${hardware}</div></section>
-      <section class="card tool-card"><div class="tool-card-head"><h3>Laufwerke</h3><i data-lucide="hard-drive"></i></div><div class="tool-list">${drives}</div></section>
-      <section class="card tool-card"><div class="tool-card-head"><h3>Windows</h3><i data-lucide="app-window"></i></div><div class="tool-list">${windows}</div></section>
-      <section class="card tool-card full"><div class="tool-card-head"><h3>Prüfumfang & Berechtigungen</h3><i data-lucide="info"></i></div>
+      <section class="card tool-card" id="scan-detail-hardware"><div class="tool-card-head"><h3>Hardware</h3><i data-lucide="cpu"></i></div><div class="tool-list">${hardware}</div></section>
+      <section class="card tool-card" id="scan-detail-drives"><div class="tool-card-head"><h3>Laufwerke</h3><i data-lucide="hard-drive"></i></div><div class="tool-list">${drives}</div></section>
+      <section class="card tool-card" id="scan-detail-windows"><div class="tool-card-head"><h3>Windows</h3><i data-lucide="app-window"></i></div><div class="tool-list">${windows}</div></section>
+      <details class="card tool-card full scan-scope"><summary><i data-lucide="info"></i><b>Prüfumfang & Berechtigungen</b><i data-lucide="chevron-down"></i></summary>
         <p>Gelesen werden Windows-/Hardwaredaten (CIM/WMI), lokaler Arbeitsspeicher, Laufwerkskapazitäten, Windows-Sicherheitscenter-Anbieter, Autostart-Einträge, Neustartstatus und ausgewählte Registry-/Dienstwerte. Der Scan benötigt normalerweise keine Administratorrechte und schreibt keine Windows-Einstellungen. BIOS/UEFI, Secure Boot, TPM, Temperaturen und Laufwerks-TRIM-Status sind nicht verfügbar und werden nicht geschätzt.</p>
-      </section>
+      </details>
     </div>
   </div>`;
 }
@@ -5203,7 +5533,7 @@ function cleanupPage(){
 function renderRepairPage(){
   if(state.page!=="repair") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=repairPage();
+  if(!replacePageContent(repairPage())) return;
   content.scrollTop=scrollTop;
   icons(); bind("repair");
 }
@@ -5389,7 +5719,7 @@ async function deleteCleanupSelection(){
 function renderCleanupPage(){
   if(state.page!=="cleanup") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=cleanupPage();
+  if(!replacePageContent(cleanupPage())) return;
   content.scrollTop=scrollTop;
   icons(); bind("cleanup");
 }
@@ -5541,7 +5871,7 @@ async function downloadSelectedDrivers(){
 function renderDriversPage(){
   if(state.page!=="drivers") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=driversPage();
+  if(!replacePageContent(driversPage())) return;
   content.scrollTop=scrollTop;
   icons();bind("drivers");
 }
@@ -5679,7 +6009,7 @@ async function deleteSnapshot(id){
 function renderBackupPage(){
   if(state.page!=="backup") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=backupPage();
+  if(!replacePageContent(backupPage())) return;
   content.scrollTop=scrollTop;
   icons();bind("backup");
 }
@@ -5693,34 +6023,32 @@ function settings(){
     (profile.username&&state.discordUsername&&profile.username.toLowerCase()!==state.discordUsername.toLowerCase());
   return `<div class="page">
     <div class="page-head"><div><div class="crumb">Konto / Einstellungen</div><h2>Einstellungen</h2><p>Verwalte dein Ghost-Core-Profil und deine Sichtbarkeit für Freunde.</p></div></div>
-    ${discordNameSyncWarning?'<div class="social-error">Der Discord-Benutzername konnte noch nicht als Freundesname gespeichert werden. Führe im Projektordner „npx supabase db push“ aus. Falls die Migration bereits angewendet ist, ist der Name möglicherweise noch durch ein älteres Profil belegt.</div>':""}
+    ${discordNameSyncWarning?'<div class="social-error">Dein Discord-Profil konnte noch nicht vollständig synchronisiert werden. Melde dich erneut an und prüfe die Supabase-Migrationen.</div>':""}
     <div class="set-grid">
       <div class="card profile">
         <div class="avatar lg" id="settings-avatar">${escapeHtml((profile.display_name||state.user||"?").charAt(0).toUpperCase())}</div>
         <div style="flex:1;min-width:0"><h3>${escapeHtml(profile.display_name||state.user||"Ghost Core Nutzer")}</h3>
-          <div class="sub"><span class="discord-ico" style="width:14px;height:14px"></span>Discord verbunden · @${escapeHtml(state.discordUsername||"")}</div></div>
+          <div class="sub"><span class="discord-ico" style="width:14px;height:14px"></span>Discord verbunden</div></div>
         <span class="badge pro"><i data-lucide="badge-check"></i>Freigeschaltet</span>
         <button class="btn btn-ghost btn-sm" id="logout"><i data-lucide="log-out"></i>Abmelden</button>
       </div>
-      <form class="card social-profile-form" id="social-profile-form" style="padding:20px">
-        <div class="card-title"><b>Freundesprofil</b><span class="resource-sub">Dein Discord-Benutzername ist dein Suchname</span></div>
-        <label class="form-field"><span>Discord-Benutzername</span><input id="ghostcore-username" name="username" maxlength="32" autocomplete="off" readonly required value="${escapeHtml(state.discordUsername||profile.username||"")}" placeholder="Wird mit Discord synchronisiert"></label>
-        <p class="resource-sub">Dieser Name wird automatisch mit deinem Discord-Konto synchronisiert und kann hier nicht separat geändert werden.</p>
-        <label class="form-field"><span>Anzeigename</span><input id="ghostcore-display-name" name="displayName" minlength="1" maxlength="48" required value="${escapeHtml(profile.display_name||state.user||"")}" placeholder="Dein Anzeigename"></label>
-        <div class="head-actions"><button class="btn btn-primary btn-sm" type="submit" ${ready?"":"disabled"}>Anzeigename speichern</button><span id="social-profile-status" class="resource-sub">${ready?"":"Sozialer Dienst nicht verfügbar."}</span></div>
-      </form>
+      <div class="card" style="padding:20px">
+        <div class="card-title"><b>Freundesprofil</b><span class="resource-sub">Mit Discord synchronisiert</span></div>
+        <div class="kv"><span>Discord-Anzeigename</span><span style="color:var(--text)">${escapeHtml(state.user||profile.display_name||"Nicht verfügbar")}</span></div>
+        <p class="resource-sub">Freunde können dich unter diesem Namen suchen. Änderungen an deinem Anzeigenamen nimmst du in Discord vor. Melde dich anschließend erneut an.</p>
+      </div>
       <form class="card" id="social-privacy-form" style="padding:20px">
         <div class="card-title"><b>Privatsphäre</b><span class="resource-sub">Wird in Supabase gespeichert</span></div>
         <label class="privacy-option"><span><b>Online-Status verbergen</b><small>Freunde sehen dich als offline. Heartbeat-Präsenz wird beendet.</small></span><input type="checkbox" name="presenceHidden" ${checked(profile.presence_hidden)} ${ready?"":"disabled"}></label>
-        <label class="privacy-option"><span><b>Spielaktivität freigeben</b><small>Überträgt den Namen eines exakt erkannten Bibliotheksspiels; keine Pfade oder Prozessnamen.</small></span><input type="checkbox" name="shareGameActivity" ${checked(profile.share_game_activity)} ${ready?"":"disabled"}></label>
+        <label class="privacy-option"><span><b>Spielaktivität automatisch teilen</b><small>Zeigt bestätigten Freunden erkannte Spiele, solange du online oder auf „Nicht stören“ bist. Ausgeschaltet bleibt dein Spiel privat.</small></span><input type="checkbox" name="shareGameActivity" ${checked(profile.share_game_activity)} ${ready?"":"disabled"}></label>
         <label class="privacy-option"><span><b>Lesebestätigungen erlauben</b><small>Wenn aus, wird kein Lesestatus für deine Nachrichten angezeigt.</small></span><input type="checkbox" name="readReceiptsEnabled" ${profile.read_receipts_enabled===false?"":"checked"} ${ready?"":"disabled"}></label>
         <button class="btn btn-primary btn-sm" type="submit" ${ready?"":"disabled"}>Privatsphäre speichern</button>
       </form>
       <div class="card" style="padding:20px">
         <div class="card-title"><b>Konto</b><span class="badge pro">${ready?"Verbunden":"Nicht verfügbar"}</span></div>
-        <div class="kv"><span>Discord-Benutzername</span><span class="mono" style="color:var(--text)">@${escapeHtml(state.discordUsername||"Nicht verfügbar")}</span></div>
+        <div class="kv"><span>Verbindung</span><span style="color:var(--text)">Discord</span></div>
         <div class="kv"><span>Freigabe</span><span>${ready?"Aktiv":"Status nicht verfügbar"}</span></div>
-        <p class="resource-sub">Discord-ID und E-Mail-Adresse werden nicht in sozialen Ansichten angezeigt. Der Freundesname wird automatisch aus deinem Discord-Benutzernamen übernommen.</p>
+        <p class="resource-sub">Der sichtbare Freundesname wird beim Discord-Login synchronisiert.</p>
       </div>
     </div></div>`;
 }
@@ -5728,7 +6056,7 @@ function settings(){
 function renderSettingsPage(){
   if(state.page!=="settings") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  content.innerHTML=settings();
+  if(!replacePageContent(settings())) return;
   content.scrollTop=scrollTop;
   icons();
   bind("settings");
@@ -5819,47 +6147,36 @@ async function initGameMode(){
 function renderGameModePage(){
   if(state.page!=="gamemode") return;
   const content=$("#content"),scrollTop=content.scrollTop;
-  const active=document.activeElement;
-  const activeId=active&&active.id&&content.contains(active)?active.id:"";
-  let selStart=null,selEnd=null;
-  if(activeId&&typeof active.selectionStart==="number"){
-    try{selStart=active.selectionStart;selEnd=active.selectionEnd}catch{}
-  }
-  content.innerHTML=gameModePage();
+  if(!replacePageContent(gameModePage())) return;
   content.scrollTop=scrollTop;
   icons();
   bind("gamemode");
   loadGameModeIcons();
-  if(activeId){
-    const next=document.getElementById(activeId);
-    if(next&&typeof next.focus==="function"){
-      next.focus({preventScroll:true});
-      if(selStart!==null&&typeof next.setSelectionRange==="function"){
-        try{next.setSelectionRange(selStart,selEnd)}catch{}
-      }
-    }
-  }
 }
-const gmIconCache=new Map();
 async function loadGameModeIcons(){
-  const images=Array.from(document.querySelectorAll("[data-gm-icon]"));
-  for(const image of images){
-    const id=image.dataset.gmIcon;
-    if(!id||!window.ghostGames) continue;
-    let data=gameLibrary.iconCache.get(id)||gmIconCache.get(id);
-    if(!data){
-      try{
-        data=await window.ghostGames.getIcon(id);
-        if(typeof data==="string"&&data.length<=280*1024) gmIconCache.set(id,data);
-      }catch(error){ data=null; }
+  const queue=Array.from(document.querySelectorAll("[data-gm-icon]"));
+  const workers=Array.from({length:Math.min(6,queue.length)},async()=>{
+    while(queue.length){
+      const image=queue.shift(),id=image.dataset.gmIcon;
+      if(!id) continue;
+      const artwork=requestHubArtwork(id);
+      const data=await loadGameIcon(id);
+      if(data&&/^data:image\/(?:png|jpeg);base64,/.test(data)&&document.body.contains(image)){
+        image.src=data;image.hidden=false;
+        const fallback=image.parentElement?.querySelector(".gmx-icon-fallback");
+        if(fallback) fallback.hidden=true;
+      }
+      void artwork.then(art=>{
+        if(art?.data&&document.body.contains(image)){
+          image.src=art.data;image.hidden=false;
+          image.parentElement?.classList.toggle("has-cover",art.kind!=="icon");
+          const fallback=image.parentElement?.querySelector(".gmx-icon-fallback");
+          if(fallback) fallback.hidden=true;
+        }
+      });
     }
-    if(data&&/^data:image\/(?:png|jpeg);base64,/.test(data)&&document.body.contains(image)){
-      image.src=data;
-      image.hidden=false;
-      const fallback=image.parentElement?.querySelector(".gmx-icon-fallback");
-      if(fallback) fallback.hidden=true;
-    }
-  }
+  });
+  await Promise.all(workers);
 }
 function gameModeMetricsMarkup(){
   const m=gameModeState.metrics;
@@ -5893,7 +6210,25 @@ function gameModeMetricsMarkup(){
 }
 function gmGameIconMarkup(game){
   const canIcon=game?.id&&!String(game.id).startsWith("exe:");
-  return `<span class="gmx-game-icon"><span class="gmx-icon-fallback">${launcherLogo(game?.launcher)}</span>${canIcon?`<img data-gm-icon="${escapeHtml(game.id)}" alt="" hidden>`:""}</span>`;
+  return `<span class="gmx-game-icon"><span class="gmx-icon-fallback gmx-monogram">${escapeHtml(gameMonogram(game?.name))}</span>${canIcon?`<img data-gm-icon="${escapeHtml(game.id)}" alt="" hidden>`:""}</span>`;
+}
+function gmLibraryGallery(selectedIds){
+  if(gameLibrary.status==="loading") return `<p class="gm-gallery-empty">Spiele werden beim Start erkannt …</p>`;
+  if(gameLibrary.status!=="ready") return "";
+  const games=[...gameLibrary.games].sort((a,b)=>a.name.localeCompare(b.name));
+  if(!games.length) return `<p class="gm-gallery-empty">Keine Spiele erkannt. Prüfe die Bibliothek oder füge eine Spielverknüpfung hinzu.</p>`;
+  const pageSize=12,pages=Math.ceil(games.length/pageSize);
+  const page=Math.min(pages,Math.max(1,gameModeState.galleryPage||1));
+  gameModeState.galleryPage=page;
+  return `<div class="gm-gallery">
+    <div class="gm-gallery-grid">${games.slice((page-1)*pageSize,page*pageSize).map(game=>`<article class="gm-gallery-card">
+      ${gmGameIconMarkup(game)}
+      <div><b title="${escapeHtml(game.name)}">${escapeHtml(game.name)}</b><small>${escapeHtml(game.launcher||"Verknüpfung")}</small></div>
+      ${selectedIds.has(game.id)?`<span class="gm-gallery-selected" title="Individuelles Profil vorhanden"><i data-lucide="check"></i></span>`:
+        `<button type="button" class="gm-gallery-select" data-gm-gallery-select="${escapeHtml(game.id)}" aria-label="${escapeHtml(game.name)} für ein Profil auswählen"><i data-lucide="sliders-horizontal"></i></button>`}
+    </article>`).join("")}</div>
+    ${pages>1?`<div class="gm-gallery-pages"><button class="btn btn-ghost btn-sm" data-gm-gallery-page="${page-1}" ${page===1?"disabled":""}>Zurück</button><span>${page} / ${pages}</span><button class="btn btn-ghost btn-sm" data-gm-gallery-page="${page+1}" ${page===pages?"disabled":""}>Weiter</button></div>`:""}
+  </div>`;
 }
 function gmCurrentGame(gm){
   if(gm.activeGame) return gm.activeGame;
@@ -6207,6 +6542,8 @@ function gameModePage(){
     </section>
 
     <section class="card gmx-section gmx-manage" id="gm-manage">
+      <div class="gm-gallery-heading"><div><b>Erkannte Spiele</b><small>Spiele aus deiner lokalen Bibliothek</small></div><span>${gameLibrary.status==="ready"?gameLibrary.games.length:"—"}</span></div>
+      ${gmLibraryGallery(selectedIds)}
       <div class="card-title"><b>Spiele verwalten (${(gm.selectedGames||[]).length})</b><span class="resource-sub">Profile und Ausnahmen; Bibliotheksspiele werden standardmäßig erkannt</span></div>
       <div class="gmx-manage-toolbar">
         <label class="gmx-search">
@@ -6263,6 +6600,7 @@ function bind(id){
   if(id==="tweaks"||PAGES[id]) bindTweakActions();
   if(["services","startup","debloat"].includes(id)) bindWindowsManagementActions(id);
   if(id==="network"){
+    document.querySelectorAll("[data-network-preset]").forEach(button=>button.addEventListener("click",()=>applyNetworkPreset(button.dataset.networkPreset)));
     document.querySelectorAll("[data-network-tab]").forEach(button=>button.addEventListener("click",()=>{
       if(networkState.tab==="scanner"&&button.dataset.networkTab!=="scanner") stopNetworkLive();
       networkState.tab=button.dataset.networkTab;
@@ -6337,6 +6675,10 @@ function bind(id){
     return;
   } else if(id==="check"){
     $("#check-again")?.addEventListener("click",runSystemScan);
+    document.querySelectorAll("[data-scan-section]").forEach(button=>button.onclick=()=>{
+      const target=document.getElementById("scan-detail-"+button.dataset.scanSection);
+      target?.scrollIntoView({block:"start",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+    });
     return;
   } else if(id==="repair"){
     $("#repair-restore-all")?.addEventListener("click",()=>restoreGhostCoreTweaks());
@@ -6389,6 +6731,8 @@ function bind(id){
     return;
   } else if(id==="dashboard"){
     $("#scan-again")?.addEventListener("click",runSystemScan);
+    document.querySelectorAll("[data-command-go]").forEach(button=>button.onclick=()=>go(button.dataset.commandGo));
+    $("[data-command-notifications]")?.addEventListener("click",()=>$("#notification-trigger")?.click());
     $("#dashboard-open-library")?.addEventListener("click",()=>go("library"));
     document.querySelectorAll("[data-dashboard-play]").forEach(button=>
       button.onclick=()=>launchLibraryGame(button.dataset.dashboardPlay));
@@ -6522,6 +6866,17 @@ function bind(id){
         }
       };
     });
+    document.querySelectorAll("[data-gm-gallery-page]").forEach(button=>button.onclick=()=>{
+      gameModeState.galleryPage=Number(button.dataset.gmGalleryPage)||1;
+      renderGameModePage();
+    });
+    document.querySelectorAll("[data-gm-gallery-select]").forEach(button=>button.onclick=()=>{
+      const select=$("#gm-add-game-select");
+      if(!select) return;
+      select.value=button.dataset.gmGallerySelect;
+      select.scrollIntoView({block:"center",behavior:"smooth"});
+      select.focus({preventScroll:true});
+    });
     $("#gm-add-game-btn")?.addEventListener("click",async()=>{
       const sel=$("#gm-add-game-select"),prof=$("#gm-add-game-profile");
       if(!sel?.value) return;
@@ -6592,6 +6947,7 @@ function bind(id){
     $("#social-retry")?.addEventListener("click",initializeSocial);
     $("#social-refresh")?.addEventListener("click",refreshSocialData);
     $("#social-add-friend")?.addEventListener("click",openFriendsMenu);
+    document.querySelectorAll("[data-open-friend-search]").forEach(button=>button.onclick=openFriendsMenu);
     document.querySelectorAll("[data-social-view]").forEach(button=>button.onclick=()=>{
       socialState.view=button.dataset.socialView;
       socialState.searchQuery="";
@@ -6620,24 +6976,12 @@ function bind(id){
       button.onclick=()=>inviteFriendToGame(button.dataset.inviteGame));
     $("#chat-compose")?.addEventListener("submit",sendSocialMessage);
     $("#chat-attach-image")?.addEventListener("click",sendSocialImage);
-    $("#chat-emoji")?.addEventListener("click",()=>{
-      const input=$("#chat-message-input");
-      if(input){input.setRangeText("🙂",input.selectionStart,input.selectionEnd,"end");input.focus()}
-    });
+    $("#chat-emoji")?.addEventListener("click",event=>openSocialEmojiPicker(event.currentTarget,"compose"));
     document.querySelectorAll("[data-open-reactions]").forEach(button=>button.onclick=()=>{
-      const menu=document.querySelector(`[data-reaction-menu="${button.dataset.openReactions}"]`);
-      if(menu) menu.hidden=!menu.hidden;
+      openSocialEmojiPicker(button,"reaction",button.dataset.openReactions);
     });
-    document.querySelectorAll("[data-react]").forEach(button=>button.onclick=async()=>{
-      if(socialState.demoMode&&socialState.activeConversation===DEMO_CONVERSATION_ID){
-        toggleDemoReaction(button.dataset.messageId,button.dataset.react);
-        return;
-      }
-      try{
-        await window.ghostSocial.toggleReaction(button.dataset.messageId,socialState.activeConversation,button.dataset.react);
-        await refreshSocialMessages();
-      }catch(error){toast(error.message||"Reaktion konnte nicht gespeichert werden","triangle-alert")}
-    });
+    document.querySelectorAll("[data-react]").forEach(button=>button.onclick=()=>
+      applySocialReaction(button.dataset.messageId,button.dataset.react));
     $("#mobile-chat-back")?.addEventListener("click",()=>{
       if(window.matchMedia("(max-width: 900px)").matches){
         socialState.mobileShowList=true;
@@ -6704,6 +7048,8 @@ function bind(id){
       try{
         if(socialState.refreshTimer) clearInterval(socialState.refreshTimer);
         socialState.refreshTimer=null;
+        if(socialState.presenceTimer) clearInterval(socialState.presenceTimer);
+        socialState.presenceTimer=null; socialState.presenceUpdatedAt=0;
         if(socialSearchTimer) clearTimeout(socialSearchTimer);
         socialSearchTimer=null;
         socialSearchRequest++;
@@ -6711,6 +7057,7 @@ function bind(id){
         await window.ghostAuth.disconnectDiscord();
         state.user=""; state.discordUsername=""; state.discordUsernameSynced=false; state.discordId=""; state.avatarUrl=null;
         socialState.eventUnsubscribe?.();
+        window.GhostNotifications?.deactivate();
         socialState.eventUnsubscribe=null;
         socialState.status="idle"; socialState.profile=null; socialState.connections=[];
         socialState.conversations=[]; socialState.presence=[]; socialState.blocks=[]; socialState.messages=[];
@@ -6786,7 +7133,6 @@ if(window.ghostWindow){
 
 icons();
 loadTweakCatalog();
-loadDashboardSnapshot();
 if(window.ghostAuth) restoreDiscordProfile();
 
 $("#friend-rail-open")?.addEventListener("click",openFriendsMenu);

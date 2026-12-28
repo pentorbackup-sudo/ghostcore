@@ -668,7 +668,7 @@ function cpuTotals() {
   return { idle, total };
 }
 
-function createGameModeService({ app, getWindow, getGameLibrary, dialog = null }) {
+function createGameModeService({ app, getWindow, getGameLibrary, dialog = null, onDetectedGameChanged = () => {} }) {
   const storePath = path.join(app.getPath("userData"), "game-mode.json");
   let store = {
     version: 2,
@@ -709,6 +709,18 @@ function createGameModeService({ app, getWindow, getGameLibrary, dialog = null }
   let ramReleaseInFlight = false;
   let lastAutoAttempt = { gameId: "", at: 0 };
   let lastEmitSignature = "";
+  let lastSocialGameKey = "";
+
+  function getDetectedGameEntry() {
+    if (state.monitorStatus === "error" || state.monitorStatus === "unsupported") return undefined;
+    return [...state.detectedGames].sort((a, b) =>
+      (a.startedTs ?? Infinity) - (b.startedTs ?? Infinity) || a.id.localeCompare(b.id))[0] || null;
+  }
+  function getDetectedGame() {
+    const game = getDetectedGameEntry();
+    if (game === undefined) return undefined;
+    return game ? { name: game.name } : null;
+  }
   let transitionQueue = Promise.resolve();
   let prevCpuTotals = cpuTotals();
   let prevNetSample = null;
@@ -1217,6 +1229,13 @@ function createGameModeService({ app, getWindow, getGameLibrary, dialog = null }
     }));
     candidates.sort((a, b) => Date.parse(b.startedAt || 0) - Date.parse(a.startedAt || 0));
     state.detectedGames = detected;
+    const socialGame = getDetectedGame();
+    const detectedEntry = getDetectedGameEntry();
+    const socialGameKey = detectedEntry?.id || "";
+    if (socialGameKey !== lastSocialGameKey) {
+      lastSocialGameKey = socialGameKey;
+      onDetectedGameChanged(socialGame, detectedEntry ? { id: detectedEntry.id, name: detectedEntry.name } : null);
+    }
     state.unknownProcesses = candidates.slice(0, MAX_UNKNOWN_CANDIDATES);
     state.lastDetectionAt = new Date().toISOString();
 
@@ -2040,6 +2059,7 @@ if ($data.args -and $data.args.Count -gt 0) {
 
   return {
     init,
+    getDetectedGame,
     getState: getPublicState,
     getMetrics,
     enable,

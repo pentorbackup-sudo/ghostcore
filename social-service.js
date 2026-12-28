@@ -7,12 +7,14 @@ const USERNAME_PATTERN = /^[a-z0-9_][a-z0-9_.]{0,30}[a-z0-9_]$/;
 const PRESENCE_STATUSES = new Set(["online", "offline", "dnd"]);
 const CHAT_IMAGE_BUCKET = "ghostcore-chat-images";
 const CHAT_IMAGE_LIMIT = 5 * 1024 * 1024;
-const REACTION_PATTERN = /^(?:❤️|😂|🔥|👍|😮|😢|🎮)$/u;
+const { reactions: SOCIAL_REACTIONS } = require("./app/social-emojis");
+const REACTION_EMOJIS = new Set(SOCIAL_REACTIONS);
 
-function createSocialService({ getClient, getWindow, getGameLibrary }) {
+function createSocialService({ getClient, getWindow, getGameLibrary, getDetectedGame = null }) {
   let started = false;
   let heartbeatTimer = null;
   let heartbeatInFlight = null;
+  let heartbeatRequested = false;
   let globalChannel = null;
   let conversationChannel = null;
   let authSubscription = null;
@@ -91,32 +93,42 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     };
   }
 
-  async function sendHeartbeat() {
-    if (!started || heartbeatInFlight) return heartbeatInFlight;
+  function sendHeartbeat() {
+    if (!started) return Promise.resolve();
+    heartbeatRequested = true;
+    if (heartbeatInFlight) return heartbeatInFlight;
     heartbeatInFlight = (async () => {
-      const profile = await getProfile();
-      if (!profile) throw new Error("Dein Ghost-Core-Profil konnte nicht geladen werden.");
-      if (profile.presence_hidden === true || profile.presence_status === "offline") {
-        await rpc("social_stop_presence");
-        emit("presence-local", {});
-        return;
-      }
-      let gameName = null;
-      if (profile.share_game_activity === true) {
-        try {
-          const game = await getGameLibrary().getRunningGame();
-          if (game && typeof game.name === "string") gameName = game.name;
-        } catch (error) {
-          console.error("Ghost Core: Spielaktivität konnte nicht lokal erkannt werden:", error.message);
-          emit("error", { message: "Spielstatus konnte nicht geprüft werden; dein Online-Heartbeat läuft weiter." });
+      do {
+        heartbeatRequested = false;
+        const profile = await getProfile();
+        if (!started) return;
+        if (!profile) throw new Error("Dein Ghost-Core-Profil konnte nicht geladen werden.");
+        if (profile.presence_hidden === true || profile.presence_status === "offline") {
+          await rpc("social_stop_presence");
+          continue;
         }
-      }
-      await rpc("social_heartbeat", { p_game_name: gameName });
-      emit("presence-local", {});
+        let gameName = null;
+        if (profile.share_game_activity === true) {
+          try {
+            const game = await getCurrentGame();
+            if (game && typeof game.name === "string") gameName = game.name;
+          } catch (error) {
+            console.error("Ghost Core: Spielaktivität konnte nicht lokal erkannt werden:", error.message);
+          }
+        }
+        if (started) await rpc("social_heartbeat", { p_game_name: gameName });
+      } while (started && heartbeatRequested);
     })().finally(() => {
       heartbeatInFlight = null;
     });
     return heartbeatInFlight;
+  }
+
+  function notifyGameChanged() {
+    if (!started) return Promise.resolve();
+    emit("game-activity", {});
+    return sendHeartbeat().catch(error =>
+      console.error("Ghost Core: Spielstatus konnte nicht synchronisiert werden:", error.message));
   }
 
   function startRealtime(client) {
@@ -125,7 +137,16 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
       .on("postgres_changes", { event: "*", schema: "public", table: "ghostcore_friendships" },
         () => emit("connections", {}))
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "ghostcore_messages" },
-        () => emit("conversations", {}))
+        payload => {
+          emit("conversations", {});
+          const message=payload.new;
+          if(!message?.id||!message.conversation_id||!message.sender_id) return;
+          void client.auth.getSession().then(({data})=>{
+            if(data.session?.user?.id&&message.sender_id!==data.session.user.id){
+              emit("message-received",{messageId:message.id,conversationId:message.conversation_id,createdAt:message.created_at});
+            }
+          }).catch(()=>{});
+        })
       .on("postgres_changes", { event: "*", schema: "public", table: "ghostcore_presence" },
         () => emit("presence", {}))
       .subscribe((status, error) => {
@@ -154,7 +175,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
           console.error("Ghost Core: Präsenz-Heartbeat fehlgeschlagen:", error.message);
           emit("error", { message: "Dein Online-Status konnte gerade nicht aktualisiert werden." });
         });
-      }, 30000);
+      }, 25000);
     }
     await sendHeartbeat();
     return { started: true };
@@ -163,8 +184,18 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   async function stop() {
     const wasStarted = started;
     started = false;
+    heartbeatRequested = false;
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = null;
+    if (heartbeatInFlight) {
+      try { await heartbeatInFlight; } catch {}
+    }
+    if (wasStarted) {
+      try { await rpc("social_stop_presence"); }
+      catch (error) {
+        console.error("Ghost Core: Präsenz konnte beim Beenden nicht sofort gelöscht werden:", error.message);
+      }
+    }
     if (wasStarted) {
       const client = getClient();
       if (conversationChannel) {
@@ -187,11 +218,6 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     authSubscription?.unsubscribe();
     authSubscription = null;
     if (!wasStarted) return { stopped: true };
-    try {
-      await rpc("social_stop_presence");
-    } catch (error) {
-      console.error("Ghost Core: Präsenz konnte beim Beenden nicht sofort gelöscht werden:", error.message);
-    }
     return { stopped: true };
   }
 
@@ -218,7 +244,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   }
 
   async function searchUsers(query) {
-    if (typeof query !== "string" || query.trim().length < 2 || query.trim().length > 32) return [];
+    if (typeof query !== "string" || query.trim().length < 2 || query.trim().length > 48) return [];
     await requireSession();
     return rpc("social_search_users", { p_query: query.trim() });
   }
@@ -385,7 +411,8 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   }
 
   async function getCurrentGame() {
-    const game = await getGameLibrary().getRunningGame();
+    const detected = getDetectedGame?.();
+    const game = detected === undefined ? await getGameLibrary().getRunningGame() : detected;
     return game && typeof game.name === "string" ? { name: game.name } : null;
   }
 
@@ -405,7 +432,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
   async function toggleReaction(messageId, conversationId, emoji) {
     if (typeof messageId !== "string" || !CONVERSATION_ID_PATTERN.test(messageId) ||
         !CONVERSATION_ID_PATTERN.test(conversationId) ||
-        !REACTION_PATTERN.test(emoji)) {
+        !REACTION_EMOJIS.has(emoji)) {
       throw new Error("Ungültige Emoji-Reaktion.");
     }
     await requireSession();
@@ -441,7 +468,10 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
       p_share_game_activity: settings.shareGameActivity,
       p_read_receipts_enabled: settings.readReceiptsEnabled,
     });
-    if (started) await sendHeartbeat();
+    if (started) {
+      await sendHeartbeat();
+      emit("presence-local", {});
+    }
     return getPrivacy();
   }
 
@@ -450,7 +480,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
     const updatedStatus = await rpc("social_update_presence_status", { p_status: status });
     if (updatedStatus !== status) throw new Error("Supabase hat den angeforderten Präsenzstatus nicht bestätigt.");
     let warning = "";
-    if (started && status !== "offline") {
+    if (started) {
       try {
         await sendHeartbeat();
       } catch (error) {
@@ -458,12 +488,13 @@ function createSocialService({ getClient, getWindow, getGameLibrary }) {
         emit("error", { message: warning });
       }
     }
-    if (status === "offline") emit("presence-local", {});
+    emit("presence-local", {});
     return { presence_status: status, warning };
   }
 
   return {
     start,
+    notifyGameChanged,
     stop,
     watchConversation,
     getProfile,

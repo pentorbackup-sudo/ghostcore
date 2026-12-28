@@ -1,0 +1,6 @@
+Ghost Core 4.3.11
+
+- Automatische Spieleerkennung beim App-Start.
+- Steam- und GOG-Installationsinformationen sowie Spielverknüpfungen werden berücksichtigt.
+- Lokale Symbole, offizielle Cover und eine Galerie im Game Mode.
+- Doppelte Einträge und bekannte Steam-Laufzeitkomponenten werden ausgefiltert.

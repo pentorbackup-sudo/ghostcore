@@ -1,5 +1,22 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
+contextBridge.exposeInMainWorld("ghostPlaytime",{
+  getSnapshot:()=>ipcRenderer.invoke("playtime:snapshot"),
+});
+contextBridge.exposeInMainWorld("ghostGameDna", {
+  get: gameId => ipcRenderer.invoke("dna:get", gameId),
+  saveNotes: (gameId, notes) => ipcRenderer.invoke("dna:notes", gameId, notes),
+});
+
+contextBridge.exposeInMainWorld("ghostNotificationsNative", {
+  show: notification => ipcRenderer.send("notifications:show",notification),
+  onOpen: callback => {
+    const listener=(_event,target)=>callback(target);
+    ipcRenderer.on("notifications:open",listener);
+    return ()=>ipcRenderer.removeListener("notifications:open",listener);
+  },
+});
+
 contextBridge.exposeInMainWorld("ghostWindow", {
   minimize: () => ipcRenderer.send("win:minimize"),
   toggleMaximize: () => ipcRenderer.send("win:toggle-maximize"),
@@ -41,6 +58,7 @@ contextBridge.exposeInMainWorld("ghostGames", {
   list: () => ipcRenderer.invoke("games:list"),
   recent: () => ipcRenderer.invoke("games:recent"),
   getIcon: gameId => ipcRenderer.invoke("games:icon", gameId),
+  getArtwork: gameId => ipcRenderer.invoke("games:artwork", gameId),
   add: () => ipcRenderer.invoke("games:add"),
   remove: gameId => ipcRenderer.invoke("games:remove", gameId),
   getSettings: gameId => ipcRenderer.invoke("games:settings", gameId),
@@ -126,6 +144,13 @@ contextBridge.exposeInMainWorld("ghostTweaks", {
   createSnapshot: () => ipcRenderer.invoke("tweaks:snapshots:create"),
   restoreSnapshot: id => ipcRenderer.invoke("tweaks:snapshots:restore", id),
   deleteSnapshot: id => ipcRenderer.invoke("tweaks:snapshots:delete", id),
+});
+
+contextBridge.exposeInMainWorld("ghostGpu", {
+  hardware: () => ipcRenderer.invoke("gpu:hardware"),
+  profile: id => ipcRenderer.invoke("gpu:profile", id),
+  apply: (id, preference) => ipcRenderer.invoke("gpu:apply", id, preference),
+  restore: id => ipcRenderer.invoke("gpu:restore", id),
 });
 
 contextBridge.exposeInMainWorld("ghostWindowsManagement", {

@@ -1,0 +1,25 @@
+.card.dashboard-scan-hero {
+  grid-template-columns: 76px minmax(0,1fr) minmax(115px,auto); gap: 20px; padding: 22px;
+  background: radial-gradient(ellipse at 0% 50%, #34234b 0%, transparent 48%), linear-gradient(120deg,#1d172b,#14111e 75%);
+}
+.dashboard-scan-emblem { width:76px; height:76px; display:grid; place-items:center; position:relative; border:1px solid #664591; border-radius:22px; background:#2b1d3d; color:#c8a9ff; }
+.dashboard-scan-emblem > div { display:grid; place-items:center; width:58px; height:58px; border:1px solid #513674; border-radius:16px; }
+.dashboard-scan-emblem svg { width:29px; height:29px; }
+.dashboard-scan-hero.is-scanning .dashboard-scan-emblem { animation:scan-breathe 2s ease-in-out infinite; }
+@keyframes scan-breathe { 50% { box-shadow:0 0 24px #8b5cf644; border-color:#ac87ff; } }
+.dashboard-scan-hero .dashboard-copy h3 { margin-top:5px; font-size:clamp(19px,2.1vw,27px); }
+.dashboard-scan-hero .dashboard-copy p { margin:5px 0 12px; line-height:1.45; }
+.dashboard-scan-hero .scan-progress { margin:0; }
+.dashboard-scan-steps { display:flex; flex-wrap:wrap; gap:7px; }
+.dashboard-scan-steps span { display:inline-flex; align-items:center; gap:6px; border:1px solid #352b45; border-radius:999px; padding:5px 9px; color:#a59ab5; background:#1b1626; font-size:11px; }
+.dashboard-scan-steps i { width:7px; height:7px; border-radius:50%; background:#61566e; }
+.dashboard-scan-steps .is-current { color:#e4d5ff; border-color:#7551a7; background:#332247; }
+.dashboard-scan-steps .is-current i { background:#bc99ff; }
+.dashboard-scan-steps .is-done { color:#a5e5ce; border-color:#31574d; background:#192c28; }
+.dashboard-scan-steps .is-done i { background:#52c99b; }
+.dashboard-scan-hero .scan-progress-row { margin:10px 0 5px; }
+.dashboard-scan-hero .dashboard-score-meta { border-left:1px solid #3b2e4a; padding-left:15px; }
+.scan-studio .dashboard-scan-steps { margin:9px 0; }
+@media(max-width:1050px) { .card.dashboard-scan-hero { grid-template-columns:60px minmax(0,1fr); gap:14px; } .dashboard-scan-emblem { width:60px; height:60px; border-radius:17px; } .dashboard-scan-emblem > div { width:46px; height:46px; border-radius:12px; } .dashboard-scan-hero .dashboard-score-meta { grid-column:2; text-align:left; border:0; padding:0; } }
+@media(max-width:600px) { .card.dashboard-scan-hero { grid-template-columns:1fr; } .dashboard-scan-hero .dashboard-score-meta { grid-column:1; } }
+@media(prefers-reduced-motion:reduce) { .dashboard-scan-hero.is-scanning .dashboard-scan-emblem { animation:none; } }

@@ -1,0 +1,6 @@
+Ghost Core 4.3.4
+
+- Überarbeitete Freunde- und Chatansicht mit kompakter Gesprächsliste.
+- Durchsuchbare Emoji-Auswahl mit Kategorien und zuletzt verwendeten Emojis.
+- 31 unterstützte Chat-Reaktionen und übersichtliche Nachrichten mit Tagestrennern.
+- Für neue Reaktionen muss 202612270007_more_chat_reactions.sql in Supabase angewendet werden.

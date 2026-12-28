@@ -1,0 +1,7 @@
+Ghost Core 4.3.6
+
+- Neuer System-Check mit Fortschrittsring und übersichtlichem Prüfstatus.
+- Hardware, Laufwerke, Windows und Hinweise haben farblich abgestimmte Übersichtskarten.
+- Ein Klick auf eine Karte öffnet die zugehörigen Details.
+- Fortschrittsänderungen aktualisieren die Anzeige ohne Neuaufbau der gesamten Check-Seite.
+- Prüfumfang lässt sich bei Bedarf aufklappen. Die vorhandene Messlogik bleibt unverändert.

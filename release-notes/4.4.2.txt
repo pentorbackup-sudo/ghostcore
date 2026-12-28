@@ -1,0 +1,7 @@
+Ghost Core 4.4.2
+
+- Roblox nutzt ein breites offizielles Bild.
+- ROB RUN erhält ein eigenes Steam-Banner.
+- Stabil kann die unterstützte Adapter-Energieoption deaktivieren.
+- Gaming bietet für Ethernet die IPv4-MTU 1500 an. Nur verwenden, wenn die Verbindung diesen Wert unterstützt.
+- Änderungen erfordern Administratorrechte und nutzen die vorhandene Sicherung und Rücksetzung.

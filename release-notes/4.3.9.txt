@@ -1,0 +1,5 @@
+Ghost Core 4.3.9
+
+- Benachrichtigungscenter über die Glocke mit Filtern und Lesestatus.
+- Windows-Benachrichtigungen für Nachrichten und Freundschaftsanfragen.
+- Versionshinweise und Warnungen im Benachrichtigungsverlauf.

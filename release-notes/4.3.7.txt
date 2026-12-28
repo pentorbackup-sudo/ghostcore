@@ -1,0 +1,5 @@
+Ghost Core 4.3.7
+
+- System-Scan startet beim ersten Öffnen des Dashboards pro App-Start.
+- Während der Prüfung werden keine alten System-Scores angezeigt.
+- Fortschrittsanzeige aktualisiert sich ohne Neuaufbau des Dashboards.

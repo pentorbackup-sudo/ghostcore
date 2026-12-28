@@ -1,0 +1,8 @@
+Ghost Core 4.3.5
+
+- Online, Offline und Nicht stören werden laufend mit der Freundesliste synchronisiert.
+- Erkannte Spiele werden beim Start und Ende unmittelbar an die Präsenz übergeben.
+- Die Freundesliste aktualisiert sich per Echtzeitereignis und zusätzlich alle 15 Sekunden.
+- Bei Nicht stören bleibt das laufende Spiel sichtbar, sofern die Spielaktivität geteilt wird.
+- Neue Profile teilen Spielaktivität standardmäßig. Bestehende Privatsphäre-Einstellungen bleiben erhalten.
+- Supabase-Migration 202612270008_default_game_activity.sql anwenden.

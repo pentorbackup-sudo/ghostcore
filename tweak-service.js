@@ -6,6 +6,15 @@ const { randomUUID } = require("crypto");
 
 const { TWEAKS } = require("./tweak-catalog");
 
+// Older versions saved powercfg's unsigned 32-bit indices as signed integers.
+// Convert only valid signed values, preserving their original bit pattern.
+function normalizePowerIndices(record) {
+  if (!record || record.kind !== "PowerCfg" || !record.value || typeof record.value !== "object") return record;
+  const normalize = value => Number.isInteger(value) && value >= -0x80000000 && value < 0
+    ? value + 0x100000000 : value;
+  return { ...record, value: { ...record.value, ac: normalize(record.value.ac), dc: normalize(record.value.dc) } };
+}
+
 const REGISTRY_SCRIPT = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -60,23 +69,23 @@ foreach ($op in @($data.ops)) {
       $dc = $null
       $acMatch = [regex]::Match($out, '(?is)(?:Current AC|Netzbetrieb|AC Power).*?0x([0-9a-fA-F]+)')
       $dcMatch = [regex]::Match($out, '(?is)(?:Current DC|Batteriebetrieb|DC Power|Battery).*?0x([0-9a-fA-F]+)')
-      if ($acMatch.Success) { $ac = [Convert]::ToInt32($acMatch.Groups[1].Value, 16) }
-      if ($dcMatch.Success) { $dc = [Convert]::ToInt32($dcMatch.Groups[1].Value, 16) }
+      if ($acMatch.Success) { $ac = [Convert]::ToUInt32($acMatch.Groups[1].Value, 16) }
+      if ($dcMatch.Success) { $dc = [Convert]::ToUInt32($dcMatch.Groups[1].Value, 16) }
       $lines = @($out -split "\r?\n")
       foreach ($line in $lines) {
         $hex = [regex]::Match([string]$line, '0x([0-9a-fA-F]+)')
         if (-not $hex.Success) { continue }
         if ($line -match '(?i)(AC.*(Index|Power)|Netzbetrieb|Current.*Power)') {
-          $ac = [Convert]::ToInt32($hex.Groups[1].Value, 16)
+          $ac = [Convert]::ToUInt32($hex.Groups[1].Value, 16)
         } elseif ($line -match '(?i)(DC.*(Index|Power)|Batterie|Battery|On Battery)') {
-          $dc = [Convert]::ToInt32($hex.Groups[1].Value, 16)
+          $dc = [Convert]::ToUInt32($hex.Groups[1].Value, 16)
         }
       }
       if ($null -eq $ac -or $null -eq $dc) {
         $matches = [regex]::Matches($out, '0x([0-9a-fA-F]+)')
         if ($matches.Count -ge 2) {
-          if ($null -eq $ac) { $ac = [Convert]::ToInt32($matches[0].Groups[1].Value, 16) }
-          if ($null -eq $dc) { $dc = [Convert]::ToInt32($matches[1].Groups[1].Value, 16) }
+          if ($null -eq $ac) { $ac = [Convert]::ToUInt32($matches[0].Groups[1].Value, 16) }
+          if ($null -eq $dc) { $dc = [Convert]::ToUInt32($matches[1].Groups[1].Value, 16) }
         }
       }
       if ($null -eq $ac -or $null -eq $dc) { throw 'Aktuelle AC-/DC-Energiewerte konnten nicht gelesen werden.' }
@@ -87,7 +96,7 @@ foreach ($op in @($data.ops)) {
         keyExists = $true
         exists = $true
         kind = 'PowerCfg'
-        value = [ordered]@{ ac = [int]$ac; dc = [int]$dc }
+        value = [ordered]@{ ac = [uint32]$ac; dc = [uint32]$dc }
       }
       continue
     }
@@ -102,8 +111,8 @@ foreach ($op in @($data.ops)) {
       continue
     }
     if ($data.mode -eq 'restore') {
-      $ac = [int]$op.value.ac
-      $dc = [int]$op.value.dc
+      $ac = ([uint32]$op.value.ac).ToString([Globalization.CultureInfo]::InvariantCulture)
+      $dc = ([uint32]$op.value.dc).ToString([Globalization.CultureInfo]::InvariantCulture)
       & powercfg /setacvalueindex SCHEME_CURRENT $group $setting $ac
       if ($LASTEXITCODE -ne 0) { throw 'AC-Energieeinstellung konnte nicht wiederhergestellt werden.' }
       & powercfg /setdcvalueindex SCHEME_CURRENT $group $setting $dc
@@ -210,7 +219,11 @@ function runRegistryBatch(mode, ops) {
           return;
         }
         try {
-          resolve(JSON.parse((stdout || "").trim()));
+          const result = JSON.parse((stdout || "").trim());
+          if (mode === "snapshot" && Array.isArray(result.results)) {
+            result.results = result.results.map(normalizePowerIndices);
+          }
+          resolve(result);
         } catch (parseError) {
           reject(new Error(`Windows lieferte ungültige Registry-Daten: ${parseError.message}`));
         }
@@ -245,7 +258,9 @@ function createTweakService({ app }) {
       for (const [id, values] of Object.entries(parsed.entries)) {
         const tweak = TWEAKS.find(item => item.id === id);
         if (!tweak) throw new Error("Das Registry-Backup enthält einen unbekannten Tweak.");
-        validateRegistryValues(tweak, values, true);
+        const normalized = Array.isArray(values) ? values.map(normalizePowerIndices) : values;
+        validateRegistryValues(tweak, normalized, true);
+        parsed.entries[id] = normalized;
       }
       return parsed;
     } catch (error) {
@@ -327,6 +342,7 @@ function createTweakService({ app }) {
         throw new Error("Ein Registry-Snapshot enthält unbekannte oder unvollständige Tweaks.");
       }
       seen.add(entry.tweakId);
+      entry.values = entry.values.map(normalizePowerIndices);
       validateRegistryValues(tweak, entry.values, false);
     }
     return snapshot;

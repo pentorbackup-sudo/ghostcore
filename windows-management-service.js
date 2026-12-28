@@ -743,10 +743,10 @@ function createWindowsManagementService({ app, storage, runPowerShell: runPowerS
   }
 
   async function scanStartup() {
-    const [raw, backups] = await Promise.all([
-      executePowerShell("startup-scan"),
-      Promise.resolve(readBackups()),
-    ]);
+    let backups = { startup: {} }, backupWarning = "";
+    try { backups = readBackups(); }
+    catch (error) { backupWarning = error.message || "Autostart-Sicherungen konnten nicht gelesen werden."; }
+    const raw = await executePowerShell("startup-scan");
     const activeItems = normalizeArray(raw.items).map(entry => {
       const id = getStartupEntryId(entry);
       const backup = backups.startup[id];
@@ -772,6 +772,7 @@ function createWindowsManagementService({ app, storage, runPowerShell: runPowerS
       }));
     return {
       isAdmin: raw.isAdmin === true,
+      backupWarning,
       items: [...activeItems, ...disabledItems].sort((left, right) =>
         left.name.localeCompare(right.name, "de", { sensitivity: "base" })),
     };

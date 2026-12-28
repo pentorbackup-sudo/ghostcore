@@ -228,6 +228,16 @@ function normalizeGameProcessName(value) {
   return String(value || "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function bundledGameArtwork(game) {
+  const name = String(game?.name || "").trim();
+  const isRobRun = (game?.launch?.type === "steam" && String(game.launch.appId) === "4262460") ||
+    normalizeGameProcessName(name) === "robrun";
+  if (isRobRun) return "rob-run-wide.jpg";
+  if (/\broblox\b/i.test(name)) return "roblox-wide.jpg";
+  if (/\brocket\s*league\b/i.test(name)) return "rocket-league-hero.jpg";
+  return null;
+}
+
 function createGameLibrary({ app, dialog, shell, nativeImage }) {
   const filePath = path.join(app.getPath("userData"), "game-library.json");
   const activeGames = new Map();
@@ -485,21 +495,6 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
   }
 
   async function makeIcon(executablePath, existingArtwork, game) {
-    const artworkErrors = [];
-    for (const url of gameArtworkUrls(game)) {
-      try {
-        const cachedPath = await cacheOfficialArtwork(url);
-        const image = nativeImage?.createFromPath(cachedPath);
-        const data = imageToPngData(image);
-        if (data) return data;
-        artworkErrors.push("Die geladene Spielgrafik konnte nicht verarbeitet werden.");
-      } catch (error) {
-        artworkErrors.push(error.message);
-      }
-    }
-    if (artworkErrors.length) {
-      console.warn(`Online-Spielgrafik für ${game?.name || "Spiel"} nicht verfügbar: ${artworkErrors.join(" ")}`);
-    }
     if (existingArtwork) {
       try {
         const ext = path.extname(existingArtwork).toLowerCase();
@@ -508,8 +503,12 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
           if (stat.isFile() && stat.size < 5 * 1024 * 1024) {
             const image = nativeImage?.createFromPath(existingArtwork);
             if (image && !image.isEmpty()) {
+              if (game?.artworkKind === "icon") {
+                const data = imageToPngData(image);
+                if (data) return data;
+              }
               const { width, height } = image.getSize();
-              const scale = Math.min(1, 320 / Math.max(1, width), 240 / Math.max(1, height));
+              const scale = Math.min(1, 480 / Math.max(1, width), 640 / Math.max(1, height));
               const thumbnail = scale < 1
                 ? image.resize({
                   width: Math.max(1, Math.round(width * scale)),
@@ -537,12 +536,22 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
         console.warn(`Spielsymbol konnte nicht gelesen werden: ${error.message}`);
       }
     }
+    for (const url of gameArtworkUrls(game)) {
+      try {
+        const cachedPath = await cacheOfficialArtwork(url);
+        const data = imageToPngData(nativeImage?.createFromPath(cachedPath));
+        if (data) return data;
+      } catch (error) {
+        console.warn("Online-Spielgrafik nicht verfügbar:", error.message);
+      }
+    }
     return "";
   }
 
-  function getSteamRoots() {
+  function getSteamRoots(additional = []) {
     const roots = new Set();
     for (const root of [
+      ...additional,
       process.env["ProgramFiles(x86)"] && path.join(process.env["ProgramFiles(x86)"], "Steam"),
       process.env.ProgramFiles && path.join(process.env.ProgramFiles, "Steam"),
       process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "Steam"),
@@ -552,9 +561,36 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
     return Array.from(roots);
   }
 
-  function discoverSteam() {
+  function steamArtwork(root, appId) {
+    const cache = path.join(root, "appcache", "librarycache");
+    const flat = [
+      `${appId}_library_600x900.jpg`, `${appId}_library.jpg`,
+      `${appId}_hero.jpg`, `${appId}_header.jpg`, `${appId}_logo.png`,
+    ].map(name => path.join(cache, name)).find(candidate => fs.existsSync(candidate));
+    if (flat) return flat;
+    const folder = path.join(cache, appId);
+    try {
+      const candidates = fs.readdirSync(folder, { withFileTypes: true })
+        .filter(entry => entry.isFile() && /\.(?:png|jpe?g|webp)$/i.test(entry.name))
+        .slice(0, 16);
+      let best = "", bestScore = -1;
+      for (const entry of candidates) {
+        const file = path.join(folder, entry.name);
+        const image = nativeImage?.createFromPath(file);
+        if (!image || image.isEmpty()) continue;
+        const { width, height } = image.getSize();
+        if (width < 24 || height < 24) continue;
+        const portrait = height > width * 1.15;
+        const score = (portrait && height >= 250 ? 10000000 : 0) + Math.min(width * height, 4000000);
+        if (score > bestScore) { best = file; bestScore = score; }
+      }
+      return best;
+    } catch { return ""; }
+  }
+
+  function discoverSteam(additionalRoots = []) {
     const games = [];
-    const roots = getSteamRoots();
+    const roots = getSteamRoots(additionalRoots);
     const allRoots = new Set(roots);
     for (const root of roots) {
       const vdf = safeReadText(path.join(root, "steamapps", "libraryfolders.vdf"));
@@ -579,16 +615,15 @@ function createGameLibrary({ app, dialog, shell, nativeImage }) {
         const name = parseVdfValue(manifest, "name");
         const installDir = parseVdfValue(manifest, "installdir");
         if (!/^\d{1,12}$/.test(appId) || !name || !installDir || installDir.includes("..")) continue;
+        if (/^(?:steamworks common redistributables|steam linux runtime(?: .*)?|proton(?: [\d. -]+)?|steamvr)$/i.test(name.trim())) continue;
         const installPath = path.resolve(steamapps, "common", installDir);
         if (!isUnderPath(installPath, path.join(steamapps, "common")) || !fs.existsSync(installPath)) continue;
-        const artworkDir = path.join(root, "appcache", "librarycache");
-        const artwork = [
-          `${appId}_library_600x900.jpg`, `${appId}_library.jpg`,
-          `${appId}_hero.jpg`, `${appId}_header.jpg`, `${appId}_logo.png`,
-        ].map(name => path.join(artworkDir, name)).find(candidate => fs.existsSync(candidate)) || "";
+        const artwork = steamArtwork(root, appId);
+        const artworkSize = artwork ? nativeImage?.createFromPath(artwork).getSize() : null;
+        const artworkKind = artworkSize && Math.min(artworkSize.width, artworkSize.height) < 160 ? "icon" : "cover";
         games.push({
           id: `steam:${appId}`, name, launcher: "Steam", status: "installed", installPath,
-          launch: { type: "steam", appId }, exePath: null, artwork,
+          launch: { type: "steam", appId }, exePath: null, artwork, artworkKind,
         });
       }
     }
@@ -687,9 +722,19 @@ foreach ($p in @($data.paths)) {
 [ordered]@{ items = $out } | ConvertTo-Json -Compress -Depth 4
 `;
     const map = new Map();
-    const CHUNK = 120;
-    for (let i = 0; i < shortcutPaths.length; i += CHUNK) {
-      const slice = shortcutPaths.slice(i, i + CHUNK);
+    const chunks = [];
+    for (let i = 0; i < shortcutPaths.length;) {
+      const slice = [];
+      while (i < shortcutPaths.length && slice.length < 40) {
+        const next = [...slice, shortcutPaths[i]];
+        if (slice.length && Buffer.byteLength(JSON.stringify({ paths: next }), "utf8") > 4500) break;
+        slice.push(shortcutPaths[i++]);
+      }
+      chunks.push(slice);
+    }
+    const worker = async () => {
+    while (chunks.length) {
+      const slice = chunks.shift();
       try {
         const res = await getPowerShellJson(script, { paths: slice }, 15000);
         const items = Array.isArray(res?.items) ? res.items : [];
@@ -705,12 +750,65 @@ foreach ($p in @($data.paths)) {
         console.error("Ghost Core: Verknüpfungen konnten teilweise nicht gelesen werden:", error.message);
       }
     }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, worker));
     return map;
   }
 
   async function readShortcutSafe(shortcutPath) {
     const map = await readShortcutsBatch([shortcutPath]);
     return map.get(shortcutPath) || null;
+  }
+
+  async function discoverRegisteredGames() {
+    if (process.platform !== "win32") return { steamRoots: [], games: [] };
+    const script = String.raw`
+$ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$steamRoots = @()
+foreach ($key in @('HKCU:\Software\Valve\Steam','HKLM:\SOFTWARE\Valve\Steam','HKLM:\SOFTWARE\WOW6432Node\Valve\Steam')) {
+  $entry = Get-Item -LiteralPath $key
+  if ($entry) {
+    foreach ($value in @('SteamPath','InstallPath')) {
+      $root = [string]$entry.GetValue($value)
+      if ($root) { $steamRoots += $root }
+    }
+  }
+}
+$games = @()
+foreach ($key in @('HKLM:\SOFTWARE\GOG.com\Games','HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games','HKCU:\Software\GOG.com\Games')) {
+  foreach ($entry in @(Get-ChildItem -LiteralPath $key)) {
+    $games += [ordered]@{
+      id = [string]$entry.PSChildName
+      name = [string]$entry.GetValue('gameName')
+      install = [string]$entry.GetValue('path')
+      exe = [string]$entry.GetValue('exe')
+    }
+  }
+}
+[ordered]@{ steamRoots = @($steamRoots); games = @($games) } | ConvertTo-Json -Compress -Depth 4
+`;
+    try {
+      return await getPowerShellJson(script, {}, 12000);
+    } catch (error) {
+      console.warn("Ghost Core: Installationsinformationen konnten nicht gelesen werden:", error.message);
+      return { steamRoots: [], games: [] };
+    }
+  }
+
+  function registeredGogGames(entries) {
+    const games = [];
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      if (!/^\d{1,20}$/.test(entry.id || "") || !entry.name?.trim() || !entry.install || !entry.exe) continue;
+      const installPath = path.resolve(entry.install);
+      const exePath = path.isAbsolute(entry.exe) ? path.resolve(entry.exe) : path.resolve(installPath, entry.exe);
+      if (!isUnderPath(exePath, installPath) || !isSafeExecutable(exePath) || !fs.existsSync(exePath)) continue;
+      games.push({
+        id: "gog:" + entry.id, name: entry.name.trim(), launcher: "GOG", status: "installed",
+        installPath, exePath, launch: { type: "exe", path: exePath }, artwork: "",
+      });
+    }
+    return games;
   }
 
   async function discoverLauncherShortcuts() {
@@ -727,17 +825,25 @@ foreach ($p in @($data.paths)) {
         allShortcuts.push(shortcutPath);
       }
     }
+    const desktopRoots = [app.getPath("desktop"), process.env.PUBLIC && path.join(process.env.PUBLIC, "Desktop")].filter(Boolean);
+    for (const root of new Set(desktopRoots)) {
+      for (const shortcutPath of findShortcutFiles(root, 1, 500)) {
+        if (allShortcuts.length < 3000 && !allShortcuts.includes(shortcutPath)) allShortcuts.push(shortcutPath);
+      }
+    }
     const shortcutMap = await readShortcutsBatch(allShortcuts);
     for (const shortcutPath of allShortcuts) {
       const shortcut = shortcutMap.get(shortcutPath);
       if (!shortcut) continue;
       const targetPath = typeof shortcut.target === "string" && shortcut.target ? path.resolve(shortcut.target) : "";
-      const launcher = launcherForShortcut(
+      const knownLauncher = launcherForShortcut(
         path.basename(shortcutPath, ".lnk"),
         targetPath,
         shortcutPath,
         shortcut.appUserModelId,
       );
+      const gameFolder = /(?:^|[\\/])(?:games|spiele|gaming)(?:[\\/]|$)/i.test(shortcutPath + " " + targetPath);
+      const launcher = knownLauncher || (gameFolder ? "Verknüpfung" : null);
       if (!launcher) continue;
       const isPackagedXboxShortcut = launcher === "Xbox" &&
         path.basename(targetPath).toLowerCase() === "explorer.exe" && Boolean(shortcut.appUserModelId);
@@ -750,6 +856,7 @@ foreach ($p in @($data.paths)) {
         id: `shortcut:${Buffer.from(normalizePath(shortcutPath)).toString("hex").slice(0, 120)}`,
         name, launcher, status: "installed", installPath: canTuneExe ? path.dirname(targetPath) : "",
         exePath: canTuneExe ? targetPath : null,
+        iconSource: shortcutPath,
         launch: { type: "shortcut", path: shortcutPath },
         artwork: "",
       });
@@ -758,7 +865,16 @@ foreach ($p in @($data.paths)) {
   }
 
   async function discoverGames() {
-    const games = [...discoverSteam(), ...discoverEpic(), ...await discoverLauncherShortcuts()];
+    const [registered, shortcuts] = await Promise.all([discoverRegisteredGames(), discoverLauncherShortcuts()]);
+    const primary = [...discoverSteam(registered.steamRoots || []), ...discoverEpic(), ...registeredGogGames(registered.games)];
+    const names = new Set(primary.map(game => game.name.trim().toLocaleLowerCase("de-DE")));
+    const games = [...primary];
+    for (const game of shortcuts) {
+      const name = game.name.trim().toLocaleLowerCase("de-DE");
+      if (names.has(name)) continue;
+      names.add(name);
+      games.push(game);
+    }
     const deduplicated = new Map();
     for (const game of games) if (!deduplicated.has(game.id)) deduplicated.set(game.id, game);
     return Array.from(deduplicated.values());
@@ -794,7 +910,66 @@ foreach ($p in @($data.paths)) {
   async function getGameIcon(gameId) {
     validateGameId(gameId);
     const game = findInstalledGame(gameId);
-    return makeIcon(game.exePath, game.artwork, game);
+    return makeIcon(game.iconSource || game.exePath, game.artwork, game);
+  }
+
+  async function getGameArtwork(gameId) {
+    const game = findInstalledGame(gameId);
+    // Prefer a selected local image, then the bundled official banners.
+    const bundled = bundledGameArtwork(game);
+    const renderBanner = image => {
+      if (!image || image.isEmpty()) return null;
+      const { width, height } = image.getSize();
+      if (Math.min(width, height) < 160) return null;
+      const scale = Math.min(1, 1280 / width, 800 / height);
+      const resized = scale < 1 ? image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: "good" }) : image;
+      for (const quality of [82, 72, 60]) {
+        const bytes = resized.toJPEG(quality);
+        if (bytes.length <= 400 * 1024) return { data: "data:image/jpeg;base64," + bytes.toString("base64"), kind: "banner" };
+      }
+      return null;
+    };
+    if (bundled) {
+      try { const result = renderBanner(nativeImage?.createFromPath(path.join(__dirname, "app", "assets", "game-art", bundled))); if (result) return result; } catch {}
+    }
+    if (game.artwork && game.artworkKind !== "icon") {
+      try { const result = renderBanner(nativeImage?.createFromPath(game.artwork)); if (result) return result; } catch {}
+    }
+    if (game.launch?.type === "steam" && /^\d{1,12}$/.test(String(game.launch.appId))) {
+      for (const filename of ["library_hero.jpg", "header.jpg"]) {
+        try {
+          const file = await cacheOfficialArtwork(`https://cdn.cloudflare.steamstatic.com/steam/apps/${game.launch.appId}/${filename}`);
+          const result = renderBanner(nativeImage?.createFromPath(file)); if (result) return result;
+        } catch { /* Try the next official banner. */ }
+      }
+    }
+    const urls = (game.launch?.type === "steam" && /^\d{1,12}$/.test(String(game.launch.appId))
+      ? ["https://cdn.cloudflare.steamstatic.com/steam/apps/" + game.launch.appId + "/library_600x900.jpg", ...gameArtworkUrls(game)]
+      : gameArtworkUrls(game)).filter(url => !/\/logo\.png(?:\?|$)/i.test(url));
+    for (const url of [...new Set(urls)]) {
+      try {
+        const image = nativeImage?.createFromPath(await cacheOfficialArtwork(url));
+        if (!image || image.isEmpty()) continue;
+        const { width, height } = image.getSize();
+        if (Math.min(width, height) < 64) continue;
+        if (Math.min(width, height) < 160) {
+          const data = imageToPngData(image);
+          if (data) return { data, kind: "icon" };
+          continue;
+        }
+        const scale = Math.min(1, 480 / width, 640 / height);
+        const resized = scale < 1 ? image.resize({
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)), quality: "good",
+        }) : image;
+        const bytes = resized.toJPEG(78);
+        if (bytes.length <= 200 * 1024) return {
+          data: "data:image/jpeg;base64," + bytes.toString("base64"),
+          kind: height > width * 1.12 ? "portrait" : "cover",
+        };
+      } catch { /* Try the next official image. */ }
+    }
+    return null;
   }
 
   async function addGame(parentWindow) {
@@ -1338,11 +1513,16 @@ Get-CimInstance Win32_Process | Where-Object {
     };
   }
 
-  async function list() {
-    const games = await listGames();
-    activeGames.clear();
-    for (const game of games) activeGames.set(game.id, game);
-    return games.map(({ artwork, ...game }) => ({ ...game, hasArtwork: Boolean(artwork) }));
+  let listInFlight = null;
+  function list() {
+    if (listInFlight) return listInFlight;
+    listInFlight = (async () => {
+      const games = await listGames();
+      activeGames.clear();
+      for (const game of games) activeGames.set(game.id, game);
+      return games.map(({ artwork, ...game }) => ({ ...game, hasArtwork: Boolean(artwork) }));
+    })().finally(() => { listInFlight = null; });
+    return listInFlight;
   }
 
   async function recent(limit = 6) {
@@ -1701,6 +1881,7 @@ if ($match) {
     getGameModeTargets,
     getRunningGame,
     getIcon: getGameIcon,
+    getArtwork: getGameArtwork,
     add: addGame,
     remove: removeGame,
     openSettings,
@@ -1716,4 +1897,4 @@ if ($match) {
   };
 }
 
-module.exports = { createGameLibrary };
+module.exports = { createGameLibrary, bundledGameArtwork };

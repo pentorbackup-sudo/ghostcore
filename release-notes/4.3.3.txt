@@ -1,0 +1,7 @@
+Ghost Core 4.3.3
+
+- Die Freundesuche findet sichtbare Discord-Anzeigenamen mit Leerzeichen.
+- Freundesprofile zeigen den synchronisierten Anzeigenamen. Bei gleichen Namen hilft eine zusätzliche Kennzeichnung in der Suche.
+- Seitenaktualisierungen vermeiden unnötiges Neuzeichnen. Scrollleisten und Übergänge wurden angepasst.
+- Das Update-Fenster schließt beim Übergang zur Installation. Das Trennen des Chat-Dienstes blockiert den Neustart nicht unbegrenzt.
+- Für die Anzeigenamen-Suche muss die Migration 202612270006_discord_display_name_search.sql in Supabase angewendet werden.
