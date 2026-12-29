@@ -1,0 +1,12 @@
+Ghost Core 4.4.6
+
+- 97 Emoji-Reaktionen stehen in der Auswahl zur Verfügung.
+- Chatbilder bis 50 MB behalten bei unterstützten Formaten ihre Originalgröße.
+- Bilder lassen sich groß öffnen, zoomen, im Vollbild ansehen und speichern.
+- Ungelesene Nachrichten werden bei Freunden und in der Chatliste gezählt.
+- Chats markieren Nachrichten nur beim tatsächlichen Ansehen als gelesen.
+- Chatfenster und Bildvorschau wurden überarbeitet.
+
+Für größere Bilder und zusätzliche Reaktionen wird die Supabase-Migration
+202612270009_chat_media_reactions.sql benötigt. Das Projektlimit für Dateien
+muss mindestens so hoch sein wie die gewünschte Bildgröße.

@@ -1428,6 +1428,10 @@
 <link rel="stylesheet" href="./dashboard-scan.css" />
 <link rel="stylesheet" href="./ui-polish.css">
 <link rel="stylesheet" href="./gpu-panel.css">
+<link rel="stylesheet" href="./ghost-core-design.css">
+<link rel="stylesheet" href="./appearance.css">
+<link rel="stylesheet" href="./chat-workspace.css">
+<script src="./appearance.js"></script>
 <script src="./gpu-panel.js"></script>
 </head>
 <body class="booting">
@@ -1446,12 +1450,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.4.5 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.6.2 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.4.5</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.6.2</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -1537,6 +1541,10 @@
     </aside>
     <div class="main">
       <header class="topbar">
+        <div class="workspace-location" aria-label="Aktueller Bereich">
+          <span class="workspace-location-icon"><i data-lucide="layers"></i></span>
+          <span class="workspace-location-copy"><small id="workspace-group">Übersicht</small><b id="workspace-page">Command Center</b></span>
+        </div>
         <div class="search">
           <i data-lucide="search"></i>
           <input placeholder="Tweaks durchsuchen…" aria-label="Tweaks durchsuchen" id="search" />
@@ -1595,6 +1603,9 @@
 
 <script src="./social-emojis.js"></script>
 <script src="./chat-attachments.js"></script>
+<script src="./chat-media-viewer.js"></script>
+<script src="./chat-workspace.js"></script>
+<script src="./chat-timeline.js"></script>
 <script src="./ui-polish.js"></script>
 <script src="./notification-center.js"></script>
 <script src="./command-playtime.js"></script>
@@ -2122,6 +2133,13 @@ function go(id){
   const prev=state.page;
   if(prev==="network"&&id!=="network") stopNetworkLive();
   state.page=id; state.filter="Alle";
+  const locationGroup=NAV.find(group=>group.items.some(item=>item.id===id));
+  const locationItem=locationGroup?.items.find(item=>item.id===id);
+  if(locationItem){
+    $("#workspace-group").textContent=locationGroup.group;
+    $("#workspace-page").textContent=locationItem.label;
+    $(".workspace-location-icon").innerHTML=`<i data-lucide="${locationItem.icon}"></i>`;
+  }
   if(prev==="gamemode"&&id!=="gamemode") stopGameModeTimers();
   renderNav();
   const c=$("#content"); c.scrollTop=0; c._pageKey=null; c._pageMarkup=null;
@@ -2173,7 +2191,10 @@ function go(id){
     void loadGameModeIcons();
   }
   if(id==="gaming"&&gameModeState.status==="idle") initGameMode();
-  if(id==="messages"&&socialState.status==="ready") refreshSocialData();
+  if(id==="messages"&&socialState.status==="ready"){
+    refreshSocialData();
+    if(socialState.activeConversation&&socialState.view==="chats")void refreshSocialMessages();
+  }
   if(id==="network") loadNetworkPage();
   if(id==="settings"&&socialState.status==="ready") renderSettingsPage();
 }
@@ -2568,6 +2589,13 @@ function socialTime(value){
   const time=Date.parse(value||"");
   return Number.isFinite(time)?new Date(time).toLocaleString():"Zeit nicht verfügbar";
 }
+function chatListTime(value){
+  const date=new Date(value);
+  if(!Number.isFinite(date.getTime())) return "";
+  return date.toDateString()===new Date().toDateString()
+    ?date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})
+    :date.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"});
+}
 function chatDayLabel(date){
   const today=new Date(), yesterday=new Date();
   yesterday.setDate(today.getDate()-1);
@@ -2589,6 +2617,13 @@ function friendPresenceText(presence){
 }
 function friendPresenceClass(presence){
   return !presence?.online?"offline":presence.status==="dnd"?"dnd":"online";
+}
+function unreadForFriend(username){
+  const conversation=socialState.conversations.find(c=>String(c.username||"").toLowerCase()===String(username||"").toLowerCase());
+  return Math.max(0,Number(conversation?.unread_count)||0);
+}
+function unreadBadge(count){
+  return count>0?`<span class="chat-unread-badge" aria-label="${count} ungelesene Nachrichten">${count>99?"99+":count}</span>`:"";
 }
 function selectedOwnPresenceStatus(){
   if(socialState.profile?.presence_hidden===true) return "offline";
@@ -2695,14 +2730,15 @@ function renderFriendRailContent(){
   const renderFriend=friend=>{
     const presence=presenceFor(friend.username);
     const activity=friendPresenceText(presence);
+    const unread=unreadForFriend(friend.username);
     const avatarUrl=typeof friend.avatar_url==="string"&&/^https:\/\//i.test(friend.avatar_url)
       ?`<img src="${escapeHtml(friend.avatar_url)}" alt="" loading="lazy">`
       :escapeHtml(socialInitial(friend.display_name||friend.username));
-    return `<div class="friend-rail-item">
+    return `<div class="friend-rail-item ${unread?"has-unread":""}">
       <button class="friend-rail-main" type="button" data-rail-chat="${escapeHtml(friend.username)}">
         <span class="friend-rail-avatar">${avatarUrl}</span>
         <span class="friend-rail-copy"><b>${escapeHtml(friend.display_name||friend.username)}</b><small class="presence-${friendPresenceClass(presence)}">${escapeHtml(activity)}</small></span>
-        <i class="presence-dot ${friendPresenceClass(presence)}" aria-label="${escapeHtml(activity)}"></i>
+        ${unread?unreadBadge(unread):`<i class="presence-dot ${friendPresenceClass(presence)}" aria-label="${escapeHtml(activity)}"></i>`}
       </button>
       <div class="friend-rail-actions">
         <button class="friend-rail-action" type="button" data-rail-message="${escapeHtml(friend.username)}" aria-label="Nachricht an ${escapeHtml(friend.username)} öffnen"><i data-lucide="message-square"></i></button>
@@ -2765,7 +2801,7 @@ async function initializeSocial(){
     await window.ghostSocial.start();
     socialState.profile=await window.ghostSocial.getProfile();
     socialState.status="ready";
-    window.GhostNotifications?.activate(socialState.profile?.username,"4.4.5");
+    window.GhostNotifications?.activate(socialState.profile?.username,"4.6.2");
     await refreshSocialData();
     if(!socialState.refreshTimer){
       socialState.refreshTimer=setInterval(()=>refreshSocialData(),45000);
@@ -2904,7 +2940,8 @@ function renderSocialListContent(){
   );
   if(!filtered.length) return '<div class="social-empty">Keine Chats passen zu deiner Suche.</div>';
   return filtered.map(conversation=>`<button class="social-list-row ${socialState.activeConversation===conversation.conversation_id?"active":""}" type="button" data-open-conversation="${escapeHtml(conversation.conversation_id)}" data-conversation-user="${escapeHtml(conversation.username)}">
-    ${friendHubAvatar(conversation)}<span class="social-list-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${escapeHtml(conversation.last_message||"Unterhaltung öffnen")}</small></span>
+    <span class="hub-avatar-wrap">${friendHubAvatar(conversation)}<span class="hub-presence ${friendPresenceClass(presenceFor(conversation.username))}"></span></span><span class="social-list-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small>${escapeHtml(conversation.last_message||"Unterhaltung öffnen")}</small></span>
+    ${conversation.last_message_at&&Number.isFinite(Date.parse(conversation.last_message_at))?`<time class="workspace-list-time">${escapeHtml(chatListTime(conversation.last_message_at))}</time>`:""}
     ${Number(conversation.unread_count)>0?`<span class="unread-count">${Number(conversation.unread_count)}</span>`:""}
   </button>`).join("");
 }
@@ -2923,17 +2960,19 @@ function renderChatWindow(){
     const previousDate=previous?new Date(previous.created_at):null;
     const sameDay=previousDate&&previousDate.toLocaleDateString("de-DE")===day;
     const grouped=Boolean(sameDay&&previous.is_mine===message.is_mine&&date-previousDate>=0&&date-previousDate<300000);
-    const divider=day&&!sameDay?`<div class="chat-day-divider"><span>${escapeHtml(chatDayLabel(date))}</span></div>`:"";
+    const divider=day&&!sameDay?`<div class="chat-day-divider" data-chat-day-for="${escapeHtml(message.message_id)}"><span>${escapeHtml(chatDayLabel(date))}</span></div>`:"";
     previous=message;
     const reactions=Array.isArray(message.reactions)?message.reactions:[];
     const reactionButtons=reactions.map(reaction=>`<button class="reaction-chip ${reaction.mine?"mine":""}" data-react="${escapeHtml(reaction.emoji)}" data-message-id="${escapeHtml(message.message_id)}" title="Reaktion umschalten">${escapeHtml(reaction.emoji)} ${Number(reaction.count)||0}</button>`).join("");
     const attachment=message.attachment_url
-      ?`<img class="chat-attachment" src="${escapeHtml(message.attachment_url)}" alt="${escapeHtml(message.attachment_name||"Chat-Bild")}" loading="lazy">`
+      ?`<button class="chat-image-open" type="button" data-view-chat-image data-image-url="${escapeHtml(message.attachment_url)}" data-image-name="${escapeHtml(message.attachment_name||"chat-bild.png")}" aria-label="Bild in großer Ansicht öffnen"><img class="chat-attachment" src="${escapeHtml(message.attachment_url)}" alt="${escapeHtml(message.attachment_name||"Chat-Bild")}" loading="lazy"></button>`
       :message.attachment_unavailable?`<span class="chat-attachment-name">Bild derzeit nicht abrufbar · ${escapeHtml(message.attachment_name||"Chat-Bild")}</span>`:"";
     const time=valid?date.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"";
-    return `${divider}<article class="chat-message ${message.is_mine?"mine":""} ${grouped?"grouped":""}">
+    return `${divider}<article class="chat-message ${message.is_mine?"mine":""} ${grouped?"grouped":""}" data-chat-message="${escapeHtml(message.message_id)}">
+      ${!message.is_mine&&!grouped?`<span class="chat-message-avatar" aria-hidden="true">${friendHubAvatar(conversation)}</span>`:""}
       <div class="chat-quick-reactions" aria-label="Schnelle Reaktionen">${["👍","❤️","😂"].map(emoji=>
-        `<button type="button" data-react="${emoji}" data-message-id="${escapeHtml(message.message_id)}" title="Mit ${emoji} reagieren">${emoji}</button>`).join("")}</div>
+        `<button type="button" data-react="${emoji}" data-message-id="${escapeHtml(message.message_id)}" title="Mit ${emoji} reagieren">${emoji}</button>`).join("")}
+        ${window.GhostChatWorkspace.actions(escapeHtml(message.message_id))}</div>
       ${grouped?"":`<div class="chat-message-head"><b>${escapeHtml(message.is_mine?"Du":message.sender_name)}</b></div>`}
       <div class="chat-message-body">${escapeHtml(message.body)}</div>${attachment}
       <div class="chat-message-foot">${reactionButtons}<button class="reaction-chip reaction-add" type="button" data-open-reactions="${escapeHtml(message.message_id)}" aria-label="Emoji-Reaktion hinzufügen" aria-expanded="false">＋</button>
@@ -2941,8 +2980,9 @@ function renderChatWindow(){
   }).join("");
   return `<section class="chat-window"><div class="chat-head"><button class="rail-toggle mobile-chat-back" id="mobile-chat-back" type="button" aria-label="Zurück zu Chats"><i data-lucide="arrow-left"></i></button>${friendHubAvatar(conversation)}
     <div class="chat-head-copy"><b>${escapeHtml(conversation.display_name||conversation.username)}</b><small class="${isDemo?"":"presence-"+friendPresenceClass(presenceFor(conversation.username))}">${isDemo?"Lokaler Demo-Chat · nur auf diesem PC":escapeHtml(friendPresenceText(presenceFor(conversation.username)))}</small></div>
-    <div class="chat-head-actions">${isDemo?'<span class="resource-sub">DEMO</span>':`<button class="icon-btn" type="button" data-report-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer melden"><i data-lucide="flag"></i></button><button class="icon-btn" type="button" data-block-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer blockieren"><i data-lucide="ban"></i></button>`}</div>
-  </div><div class="chat-messages" id="chat-messages">${messages||'<div class="social-empty">Noch keine Nachrichten. Schreib die erste Nachricht.</div>'}</div>
+    <div class="chat-head-actions">${window.GhostChatWorkspace.header()}${isDemo?'<span class="resource-sub">DEMO</span>':`<button class="icon-btn" type="button" data-report-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer melden"><i data-lucide="flag"></i></button><button class="icon-btn" type="button" data-block-chat="${escapeHtml(conversation.username)}" aria-label="Nutzer blockieren"><i data-lucide="ban"></i></button>`}</div>
+  </div>${window.GhostChatWorkspace.panel()}<div class="chat-messages" id="chat-messages">${messages||'<div class="social-empty">Noch keine Nachrichten. Schreib die erste Nachricht.</div>'}</div>
+  <button class="workspace-jump-latest" type="button" hidden><i data-lucide="arrow-down"></i>Zum Ende</button>
   <form class="chat-compose" id="chat-compose">
   <div id="chat-draft-images" class="chat-draft-images" hidden></div>
   <input id="chat-image-input" type="file" accept="image/*,.bmp,.avif,.svg,.tif,.tiff,.heic,.heif,.ico" multiple hidden>
@@ -2975,7 +3015,8 @@ function messagesPage(){
     ${error}${discordNameSyncNotice}
     ${noUsername?`<div class="social-error">Dein Discord-Benutzername ist noch nicht verfügbar. Melde dich erneut mit Discord an.</div>`:""}
     <div class="social-layout ${compactChat?"compact-chat":""} ${socialState.view==="friends"||!socialState.activeConversation||socialState.mobileShowList?"show-list":""}">
-      <aside class="social-list"><div class="chat-list-heading">Nachrichten</div><div class="social-tabs"><button class="social-tab ${socialState.view==="chats"?"active":""}" data-social-view="chats">Chats</button><button class="social-tab ${socialState.view==="friends"?"active":""}" data-social-view="friends">Freunde ${socialState.connections.filter(item=>item.relationship==="incoming").length?'<span class="chat-tab-count">'+socialState.connections.filter(item=>item.relationship==="incoming").length+'</span>':""}</button></div><div class="social-list-content" id="social-list-content">${renderSocialListContent()}</div></aside>
+      <aside class="social-list"><div class="chat-list-heading">Nachrichten</div><div class="social-tabs"><button class="social-tab ${socialState.view==="chats"?"active":""}" data-social-view="chats">Chats</button><button class="social-tab ${socialState.view==="friends"?"active":""}" data-social-view="friends">Freunde ${socialState.connections.filter(item=>item.relationship==="incoming").length?'<span class="chat-tab-count">'+socialState.connections.filter(item=>item.relationship==="incoming").length+'</span>':""}</button></div>
+      ${socialState.view==="chats"?window.GhostChatWorkspace.listTools():""}<div class="social-list-content" id="social-list-content">${renderSocialListContent()}</div></aside>
       ${renderChatWindow()}
     </div></div>`;
 }
@@ -3002,10 +3043,10 @@ async function openConversation(username){
     socialState.view="chats";
     socialState.mobileShowList=false;
     await window.ghostSocial.watchConversation(conversationId);
+    if(state.page!=="messages") go("messages");
     await refreshSocialData();
     await refreshSocialMessages();
-    if(state.page!=="messages") go("messages");
-    else renderSocialPage();
+    renderSocialPage();
   }catch(error){toast(error.message||"Chat konnte nicht geöffnet werden","triangle-alert")}
 }
 
@@ -3091,8 +3132,13 @@ async function refreshSocialMessages(){
     return;
   }
   try{
-    socialState.messages=await window.ghostSocial.listMessages(socialState.activeConversation);
+    const id=socialState.activeConversation;
+    const visible=state.page==="messages"&&socialState.view==="chats"&&!socialState.mobileShowList&&document.hasFocus()&&!document.hidden;
+    const messages=await window.ghostSocial.listMessages(id,visible);
+    if(socialState.activeConversation!==id)return;
+    socialState.messages=messages;
     await window.ghostSocial.listConversations().then(conversations=>{socialState.conversations=conversations||[]});
+    renderFriendRail();
     renderNav();
     if(state.page==="messages"){
       renderSocialPage();
@@ -3104,12 +3150,57 @@ async function refreshSocialMessages(){
   }
 }
 
+function bindChatMessageActions(root=document){
+  root.querySelectorAll("[data-open-reactions]").forEach(button=>button.onclick=()=>{
+    openSocialEmojiPicker(button,"reaction",button.dataset.openReactions);
+  });
+  root.querySelectorAll("[data-react]").forEach(button=>button.onclick=()=>
+    applySocialReaction(button.dataset.messageId,button.dataset.react));
+}
+
+function patchSocialChatPage(content,markup){
+  if(socialState.view!=="chats"||!socialState.activeConversation||
+      content._socialConversation!==socialState.activeConversation||!content._socialMarkup) return false;
+  const previous=document.createElement("template"), incoming=document.createElement("template");
+  previous.innerHTML=content._socialMarkup; incoming.innerHTML=markup;
+  const oldPage=previous.content.querySelector(".social-chat-page"), newPage=incoming.content.querySelector(".social-chat-page");
+  const chat=content.querySelector(".chat-messages"), nextChat=newPage?.querySelector(".chat-messages");
+  if(!oldPage||!newPage||!chat||!nextChat) return false;
+  const notices=page=>Array.from(page.querySelectorAll(".social-error,.chat-demo-notice"),el=>el.outerHTML).join("");
+  if(notices(oldPage)!==notices(newPage)) return false;
+  const oldList=oldPage.querySelector(".social-list-content"), newList=newPage.querySelector(".social-list-content");
+  const list=content.querySelector(".social-list-content");
+  if(!oldList||!newList||!list) return false;
+  window.GhostChatTimeline.patch(chat,nextChat);
+  if(oldList.innerHTML!==newList.innerHTML){
+    const scroll=list.scrollTop;
+    list.replaceChildren(...newList.childNodes);
+    list.scrollTop=scroll;
+    list.querySelectorAll("[data-open-conversation]").forEach(button=>
+      button.onclick=()=>openConversationById(button.dataset.openConversation,button.dataset.conversationUser));
+  }
+  for(const id of ["chats","friends"]){
+    const selector='[data-social-view="'+id+'"]';
+    const oldTab=oldPage.querySelector(selector), newTab=newPage.querySelector(selector), tab=content.querySelector(selector);
+    if(oldTab&&newTab&&tab&&oldTab.innerHTML!==newTab.innerHTML) tab.innerHTML=newTab.innerHTML;
+  }
+  const oldHead=oldPage.querySelector(".chat-head-copy"), newHead=newPage.querySelector(".chat-head-copy");
+  const head=content.querySelector(".chat-head-copy");
+  if(oldHead&&newHead&&head&&oldHead.innerHTML!==newHead.innerHTML) head.innerHTML=newHead.innerHTML;
+  content._socialMarkup=markup;
+  icons(); bindChatMessageActions(chat);
+  window.GhostChatWorkspace.mount(socialState.activeConversation,socialState.profile?.username||state.discordId||"local");
+  return true;
+}
+
 function renderSocialPage(){
   if(state.page!=="messages") return;
   const content=$("#content"), markup=messagesPage();
   if(content._socialMarkup===markup) return;
+  if(patchSocialChatPage(content,markup)) return;
   const pickerState=content._socialConversation===socialState.activeConversation&&socialEmojiPicker&&!socialEmojiPicker.hidden
     ?{mode:socialEmojiPickerMode,message:socialEmojiPickerMessage,group:socialEmojiPickerGroup,
+      tone:socialEmojiPickerTone,limit:socialEmojiPickerLimit,
       query:socialEmojiPicker.querySelector("input").value,selection:socialEmojiSelection}:null;
   closeSocialEmojiPicker();
   const active=document.activeElement, focusId=active?.id&&content.contains(active)?active.id:null;
@@ -3141,6 +3232,9 @@ function renderSocialPage(){
     if(anchor){
       openSocialEmojiPicker(anchor,pickerState.mode,pickerState.message);
       socialEmojiPickerGroup=pickerState.group;
+      socialEmojiPickerTone=pickerState.tone;
+      socialEmojiPickerLimit=pickerState.limit;
+      socialEmojiPicker.querySelector(".emoji-tone-select").value=pickerState.tone;
       socialEmojiPicker.querySelector("input").value=pickerState.query;
       socialEmojiSelection=pickerState.selection;
       renderSocialEmojiOptions();
@@ -3352,6 +3446,7 @@ async function sendSocialMessage(event){
     });
     saveDemoMessages(messages);
     socialState.messages=messages;
+    window.GhostChatWorkspace.clearDraft(id,body);
     input.value="";
     renderSocialPage();
     if(button) button.disabled=false;
@@ -3373,6 +3468,7 @@ async function sendSocialMessage(event){
     if(body.trim()){
       await window.ghostSocial.sendMessage(id,body);
       sent=true;
+      window.GhostChatWorkspace.clearDraft(id,body);
       if(socialState.activeConversation===id&&input?.value===body)input.value="";
     }
     for(const image of attachments){
@@ -4032,7 +4128,7 @@ function dashboard(){
   return `<div class="page">
     <section class="command-hero" aria-label="Command Center">
       <div class="command-head"><div>
-        <div class="command-eyebrow"><i data-lucide="layout-dashboard"></i> GHOST CORE</div>
+        <div class="command-eyebrow"><i data-lucide="layout-dashboard"></i> Übersicht</div>
         <h2>Command Center</h2>
         <p>Willkommen, ${escapeHtml(state.user)}. Hier findest du deine Spiele und wichtigsten Bereiche auf einen Blick.</p>
       </div><button class="btn btn-ghost btn-sm" id="scan-again" ${systemScan.status==="scanning"?"disabled":""}><i data-lucide="rotate-cw"></i>${systemScan.status==="scanning"?"Scan läuft":"System erneut scannen"}</button></div>
@@ -4061,17 +4157,17 @@ function dashboard(){
       </section>
 
       <div class="dashboard-kpis">
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>FREIER ARBEITSSPEICHER</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="memory-stick"></i></span></div><strong>${memoryValue}</strong><small>${scanned?`${formatBytes(scanned.memory.freeBytes)} von ${formatBytes(scanned.memory.totalBytes)} frei`:"Wird beim Scan gemessen"}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>PLATZ AUF ${escapeHtml(scanned?.systemDrive?.name||"SYSTEMLAUFWERK")}</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="hard-drive"></i></span></div><strong>${diskValue}</strong><small>${diskFreePercent===null?"Noch keine Laufwerksdaten":`${diskFreePercent.toFixed(1)} % des Laufwerks frei`}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>AUTOSTART</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="rocket"></i></span></div><strong>${startupValue}</strong><small>${scanned?"Einträge laut Windows-Inventar":"Wird beim Scan ermittelt"}</small></article>
-        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>WINDOWS-STATUS</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="${scanned?.pendingReboot?"rotate-cw":"shield-check"}"></i></span></div><strong class="${scanned?.pendingReboot?"text-warning":""}">${rebootValue}</strong><small>${scanned?.uptimeHours!==null&&scanned?.uptimeHours!==undefined?`Läuft seit ${scanned.uptimeHours} Stunden`:"Neustartstatus wird geprüft"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>Freier Arbeitsspeicher</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="memory-stick"></i></span></div><strong>${memoryValue}</strong><small>${scanned?`${formatBytes(scanned.memory.freeBytes)} von ${formatBytes(scanned.memory.totalBytes)} frei`:"Wird beim Scan gemessen"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>Platz auf ${escapeHtml(scanned?.systemDrive?.name||"Systemlaufwerk")}</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="hard-drive"></i></span></div><strong>${diskValue}</strong><small>${diskFreePercent===null?"Noch keine Laufwerksdaten":`${diskFreePercent.toFixed(1)} % des Laufwerks frei`}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>Autostart</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="rocket"></i></span></div><strong>${startupValue}</strong><small>${scanned?"Einträge laut Windows-Inventar":"Wird beim Scan ermittelt"}</small></article>
+        <article class="card dashboard-kpi"><div class="dashboard-kpi-top"><span>Windows-Status</span><span class="dashboard-kpi-icon" aria-hidden="true"><i data-lucide="${scanned?.pendingReboot?"rotate-cw":"shield-check"}"></i></span></div><strong class="${scanned?.pendingReboot?"text-warning":""}">${rebootValue}</strong><small>${scanned?.uptimeHours!==null&&scanned?.uptimeHours!==undefined?`Läuft seit ${scanned.uptimeHours} Stunden`:"Neustartstatus wird geprüft"}</small></article>
       </div>
 
       <div class="dashboard-health-grid">
-        <article class="card dashboard-health-card"><span>LEISTUNG</span><b>${cpuLoad===null||cpuLoad===undefined?"Nicht verfügbar":`${cpuLoad} % CPU`}</b><small>${memoryUsedPercent===null?"RAM-Messung nicht verfügbar":`${memoryUsedPercent.toFixed(0)} % RAM belegt`}</small></article>
-        <article class="card dashboard-health-card"><span>SPEICHERPLATZ</span><b>${diskFreeGB===null?"Nicht verfügbar":`${diskFreeGB.toFixed(1)} GB frei`}</b><small>${scanned?.systemDrive?.name?`${escapeHtml(scanned.systemDrive.name)} · Systemlaufwerk`:"Systemlaufwerk nicht erkannt"}</small></article>
-        <article class="card dashboard-health-card"><span>SICHERHEIT</span><b>${escapeHtml(securitySummary)}</b><small>${scanned?.securityProducts?.length?escapeHtml(scanned.securityProducts.join(", ")):"Windows-Schutzstatus wird nicht als aktiv/inaktiv interpretiert."}</small></article>
-        <article class="card dashboard-health-card"><span>HARDWARE</span><b>${scanned?escapeHtml(scanned.cpuName||"CPU nicht erkannt"):"Wird beim Scan erkannt"}</b><small>${scanned?.gpus?.length?escapeHtml(scanned.gpus.join(", ")):"GPU nicht erkannt"}</small></article>
+        <article class="card dashboard-health-card"><span>Leistung</span><b>${cpuLoad===null||cpuLoad===undefined?"Nicht verfügbar":`${cpuLoad} % CPU`}</b><small>${memoryUsedPercent===null?"RAM-Messung nicht verfügbar":`${memoryUsedPercent.toFixed(0)} % RAM belegt`}</small></article>
+        <article class="card dashboard-health-card"><span>Speicherplatz</span><b>${diskFreeGB===null?"Nicht verfügbar":`${diskFreeGB.toFixed(1)} GB frei`}</b><small>${scanned?.systemDrive?.name?`${escapeHtml(scanned.systemDrive.name)} · Systemlaufwerk`:"Systemlaufwerk nicht erkannt"}</small></article>
+        <article class="card dashboard-health-card"><span>Sicherheit</span><b>${escapeHtml(securitySummary)}</b><small>${scanned?.securityProducts?.length?escapeHtml(scanned.securityProducts.join(", ")):"Windows-Schutzstatus wird nicht als aktiv/inaktiv interpretiert."}</small></article>
+        <article class="card dashboard-health-card"><span>Hardware</span><b>${scanned?escapeHtml(scanned.cpuName||"CPU nicht erkannt"):"Wird beim Scan erkannt"}</b><small>${scanned?.gpus?.length?escapeHtml(scanned.gpus.join(", ")):"GPU nicht erkannt"}</small></article>
       </div>
 
       <div class="dashboard-resource-grid">
@@ -6098,14 +6194,25 @@ function renderBackupPage(){
 }
 
 /* ---------- Settings ---------- */
+let settingsSection="general";
+function settingsHeading(){
+  return `<div class="page-head"><div><div class="crumb">Konto / Einstellungen</div><h2>Einstellungen</h2><p>Verwalte dein Konto und passe Ghost Core an deinen Stil an.</p></div></div>
+    <nav class="settings-sections" aria-label="Einstellungsbereiche">
+      <button type="button" class="settings-section" data-settings-section="general" aria-pressed="${settingsSection==="general"}"><i data-lucide="user-round"></i>Allgemein</button>
+      <button type="button" class="settings-section" data-settings-section="appearance" aria-pressed="${settingsSection==="appearance"}"><i data-lucide="palette"></i>Aussehen</button>
+    </nav>`;
+}
 function settings(){
+  if(settingsSection==="appearance"){
+    return `<div class="page">${settingsHeading()}${window.GhostAppearance.render()}</div>`;
+  }
   const profile=socialState.profile||{};
   const ready=socialState.status==="ready";
   const checked=(value)=>value===true?"checked":"";
   const discordNameSyncWarning=!state.discordUsernameSynced||
     (profile.username&&state.discordUsername&&profile.username.toLowerCase()!==state.discordUsername.toLowerCase());
   return `<div class="page">
-    <div class="page-head"><div><div class="crumb">Konto / Einstellungen</div><h2>Einstellungen</h2><p>Verwalte dein Ghost-Core-Profil und deine Sichtbarkeit für Freunde.</p></div></div>
+    ${settingsHeading()}
     ${discordNameSyncWarning?'<div class="social-error">Dein Discord-Profil konnte noch nicht vollständig synchronisiert werden. Melde dich erneut an und prüfe die Supabase-Migrationen.</div>':""}
     <div class="set-grid">
       <div class="card profile">
@@ -7026,6 +7133,7 @@ function bind(id){
     document.querySelectorAll("[data-game-play]").forEach(button=>button.onclick=()=>launchLibraryGame(button.dataset.gamePlay));
     document.querySelectorAll("[data-game-settings]").forEach(button=>button.onclick=()=>openGameSettings(button.dataset.gameSettings));
   } else if(id==="messages"){
+    window.GhostChatWorkspace.mount(socialState.activeConversation,socialState.profile?.username||state.discordId||"local");
     $("#social-demo-open")?.addEventListener("click",openDemoChat);
     $("#social-retry")?.addEventListener("click",initializeSocial);
     $("#social-refresh")?.addEventListener("click",refreshSocialData);
@@ -7060,11 +7168,7 @@ function bind(id){
     $("#chat-compose")?.addEventListener("submit",sendSocialMessage);
     bindChatAttachments();
     $("#chat-emoji")?.addEventListener("click",event=>openSocialEmojiPicker(event.currentTarget,"compose"));
-    document.querySelectorAll("[data-open-reactions]").forEach(button=>button.onclick=()=>{
-      openSocialEmojiPicker(button,"reaction",button.dataset.openReactions);
-    });
-    document.querySelectorAll("[data-react]").forEach(button=>button.onclick=()=>
-      applySocialReaction(button.dataset.messageId,button.dataset.react));
+    bindChatMessageActions();
     $("#mobile-chat-back")?.addEventListener("click",()=>{
       if(window.matchMedia("(max-width: 900px)").matches){
         socialState.mobileShowList=true;
@@ -7078,6 +7182,14 @@ function bind(id){
     document.querySelector("[data-block-chat]")?.addEventListener("click",()=>blockSocialUser(socialState.activeUsername));
     document.querySelector("[data-report-chat]")?.addEventListener("click",()=>reportSocialUser(socialState.activeUsername));
   } else if(id==="settings"){
+    document.querySelectorAll("[data-settings-section]").forEach(button=>button.addEventListener("click",()=>{
+      const section=button.dataset.settingsSection;
+      if(section===settingsSection) return;
+      settingsSection=section;
+      renderSettingsPage();
+      document.querySelector(`[data-settings-section="${section}"]`)?.focus({preventScroll:true});
+    }));
+    window.GhostAppearance?.bind(document.querySelector("#appearance-settings"));
     $("#social-profile-form")?.addEventListener("submit",async event=>{
       event.preventDefault();
       const form=event.currentTarget;
@@ -7219,6 +7331,12 @@ loadTweakCatalog();
 if(window.ghostAuth) restoreDiscordProfile();
 
 $("#friend-rail-open")?.addEventListener("click",openFriendsMenu);
+window.addEventListener("focus",()=>{
+  if(state.page==="messages"&&socialState.view==="chats"&&socialState.activeConversation)void refreshSocialMessages();
+});
+document.addEventListener("visibilitychange",()=>{
+  if(!document.hidden&&state.page==="messages"&&socialState.view==="chats"&&socialState.activeConversation)void refreshSocialMessages();
+});
 $("#friend-rail-status-toggle")?.addEventListener("click",event=>{
   const menu=$("#friend-rail-status-menu");
   const button=event.currentTarget;

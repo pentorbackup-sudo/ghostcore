@@ -1,0 +1,7 @@
+Ghost Core 4.5.0
+
+- Durchgängiges, reduziertes Design mit lokal eingebetteter Inter-Schrift.
+- Überarbeitete Navigation mit Bereichsanzeige und passenden Symbolen.
+- Einheitliche Abstände, Karten, Schaltflächen und Akzentfarben in allen Kategorien.
+- Verfeinerte Ansichten für Command Center, Internet, Game Hub, Game Mode und Nachrichten.
+- Anpassungen für kleinere Fenster und reduzierte Bewegung.

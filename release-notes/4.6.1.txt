@@ -1,0 +1,6 @@
+Ghost Core 4.6.1
+
+- 3.953 Unicode-Emoji-Einträge für Chat und Reaktionen.
+- Suche mit deutschen Namen, Hauttöne und zusammengesetzte Emojis.
+- Lokale Emoji-Schrift für die Darstellung.
+- Supabase-Migration 202612270010_unicode_emoji_reactions.sql für neue Reaktionen erforderlich.

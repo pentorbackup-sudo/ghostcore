@@ -66,3 +66,17 @@ test("Zwischenablage-Daten nutzen denselben Bildupload",async()=>{
   assert.ok(calls.some(c=>c[0]==="upload"));
   await assert.rejects(service.sendImageData(chat,new Uint8Array([1,2,3]),"x.png"),/Bild/);
 });
+test("Größere Bilder werden ohne Verkleinerung hochgeladen",async()=>{
+  const {service,calls}=fixture();
+  const bytes=new Uint8Array(6*1024*1024);
+  bytes.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+  await service.sendImageData(chat,bytes,"gross.png");
+  assert.equal(calls.find(c=>c[0]==="upload")[2],bytes.length);
+});
+test("Laden markiert einen Chat nur auf ausdrücklichen Wunsch als gelesen",async()=>{
+  const {service,calls}=fixture();
+  await service.listMessages(chat);
+  assert.ok(!calls.some(c=>c[0]==="social_mark_conversation_read"));
+  await service.listMessages(chat,true);
+  assert.ok(calls.some(c=>c[0]==="social_mark_conversation_read"));
+});

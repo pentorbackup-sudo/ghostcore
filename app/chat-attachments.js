@@ -1,5 +1,5 @@
 (function(){
-  const limit=5*1024*1024;
+  const limit=50*1024*1024;
   const drafts=new Map();
   const preparing=new Map();
   let nextKey=0;
@@ -39,7 +39,7 @@
           return {blob,name:base+".png"};
         }
       }
-      throw Error("Das Bild ist auch nach der Verkleinerung größer als 5 MB.");
+      throw Error("Das Bild ist auch nach der Verkleinerung größer als 50 MB.");
     }finally{URL.revokeObjectURL(url);}
   }
   async function add(id,files,onChange,onError){

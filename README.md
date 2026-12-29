@@ -293,3 +293,11 @@ Für die zusätzlichen Reaktionen muss `supabase/migrations/202612270007_more_ch
 Ghost Core meldet erkannte Spiele bei Änderungen an die Präsenz. Die Freundesliste reagiert auf Echtzeitereignisse und fragt zusätzlich alle 15 Sekunden nach. Online und „Nicht stören“ zeigen bei freigegebener Spielaktivität den Spielnamen. Offline und „Online-Status verbergen“ unterdrücken ihn. Bei einem Verbindungsabbruch gilt serverseitig weiterhin die 90-Sekunden-Frist für alte Präsenzdaten.
 
 Die Migration `supabase/migrations/202612270008_default_game_activity.sql` aktiviert die Spielaktivität als Standard für neue Profile. Bestehende Einstellungen bleiben erhalten. Bestehende Nutzer können **Einstellungen → Spielaktivität automatisch teilen** aktivieren und speichern.
+
+## Ghost Core 4.6.1 – Emoji-Reaktionen
+
+Der Picker enthält die vollständig qualifizierten Unicode-17-Emojis und Komponenten, einschließlich Hauttönen, Flaggen und zusammengesetzten Emojis. Über die Suche sind deutsche CLDR-Namen und eingefügte Emojis auffindbar. Die Auswahl „Alle Varianten“ und „Mehr anzeigen“ erschließt die Varianten.
+
+Für Reaktionen auf dem Supabase-Projekt muss die Migration `supabase/migrations/202612270010_unicode_emoji_reactions.sql` im **SQL Editor** ausgeführt werden. Sie erweitert die erlaubten Reaktionen und erhält vorhandene Einträge. Ohne diese Migration akzeptiert die bisherige Datenbank weiterhin nur die alte Auswahl. Alle beteiligten Desktop-Clients sollten aktualisiert werden.
+
+Die Emoji-Daten stammen von [Unicode](https://www.unicode.org/Public/17.0.0/emoji/emoji-test.txt) und [CLDR 48](https://github.com/unicode-org/cldr/tree/release-48/common). Die Lizenz liegt unter `app/assets/unicode/`. Die eingebettete [Noto-Emoji-Schrift](https://github.com/googlefonts/noto-emoji) und ihre Lizenz liegen unter `app/assets/emoji-font/`.

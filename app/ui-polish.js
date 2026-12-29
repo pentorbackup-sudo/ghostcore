@@ -80,6 +80,7 @@ function renderStableFriendRail(renderContent) {
   const signature = JSON.stringify([
     socialState.status, socialState.error, Boolean(socialState.profile?.username),
     socialState.connections.map(p => [p.username, p.display_name, p.avatar_url, p.relationship]),
+    socialState.conversations.map(c => [c.conversation_id,c.username,c.unread_count]),
     socialState.presence.map(p => [p.username, p.online, p.status, p.game_name]),
     socialState.friendRailQuery, Boolean(socialState.currentGame)
   ]);
@@ -152,7 +153,7 @@ function friendHubLists() {
   const friendRows = friends.map(person => {
     const presence = presenceFor(person.username);
     const status = friendPresenceText(presence);
-    return `<div class="hub-person-row">${friendHubIdentity(person, status)}
+    return `<div class="hub-person-row" data-friend-row data-friend-presence="${presence?.online?(presence.game_name?"playing":"online"):"offline"}">${friendHubIdentity(person, status)}
       <div class="hub-row-actions">
         <button class="hub-icon-action" type="button" data-open-user="${escapeHtml(person.username)}" aria-label="Nachricht an ${escapeHtml(person.username)}" title="Nachricht"><i data-lucide="message-circle"></i></button>
         <details class="hub-row-menu" data-social-menu="${escapeHtml(person.username)}"><summary aria-label="Weitere Aktionen für ${escapeHtml(person.username)}"><i data-lucide="ellipsis"></i></summary>
@@ -171,7 +172,9 @@ function friendHubLists() {
   const blockedRows = socialState.blocks.map(person => `<div class="hub-person-row">${friendHubIdentity(person)}
     <button class="btn btn-ghost btn-sm" type="button" data-unblock-user="${escapeHtml(person.username)}">Entblocken</button></div>`).join("");
   return `<div class="hub-grid">
-    ${section("users", "Freunde", friends.length, friendRows, friendHubEmpty("users", "Noch keine Freunde", "Suche oben nach einem Discord-Anzeigenamen."))}
+    ${section("users", "Freunde", friends.length, friends.length
+      ? GhostChatWorkspace.friendTools() + friendRows + '<div class="workspace-friend-empty" hidden>Keine Freunde in dieser Ansicht.</div>'
+      : "", friendHubEmpty("users", "Noch keine Freunde", "Suche oben nach einem Discord-Anzeigenamen."))}
     ${section("inbox", "Anfragen", incoming.length + outgoing.length,
       (incoming.length ? '<div class="hub-subhead">Eingehend</div>' + incomingRows : "") +
       (outgoing.length ? '<div class="hub-subhead">Ausgehend</div>' + outgoingRows : ""),
@@ -200,7 +203,7 @@ function friendHubMarkup() {
 }
 
 function friendHubPage(error, syncNotice, noUsername) {
-  return `<div class="page">
+  return `<div class="page social-friends-page">
     <div class="page-head"><div><div class="crumb">GHOST CORE / NACHRICHTEN</div>
       <h2>Freunde & Nachrichten</h2><p>Verwalte deine Kontakte, Anfragen und privaten Chats.</p></div>
       <div class="head-actions">
@@ -208,7 +211,7 @@ function friendHubPage(error, syncNotice, noUsername) {
         <button class="btn btn-ghost btn-sm" id="social-refresh"><i data-lucide="rotate-cw"></i> Aktualisieren</button>
       </div>
     </div>
-    ${socialState.demoMode ? '<div class="social-error">Demo-Modus: Nachrichten bleiben lokal auf diesem PC.</div>' : ""}
+    ${socialState.demoMode ? '<div class="chat-demo-notice">Demo-Modus · Nachrichten bleiben lokal auf diesem PC.</div>' : ""}
     ${error}${syncNotice}
     ${noUsername ? '<div class="social-error">Dein Discord-Benutzername ist noch nicht verfügbar.</div>' : ""}
     ${friendHubMarkup()}
@@ -239,8 +242,11 @@ let socialEmojiPickerAnchor = null;
 let socialEmojiPickerMode = "";
 let socialEmojiPickerMessage = "";
 let socialEmojiPickerGroup = "Alle";
+let socialEmojiPickerTone = "standard";
+let socialEmojiPickerLimit = 160;
 let socialEmojiSelection = null;
 const socialRecentEmojis = [];
+let socialEmojiEntries = null;
 
 function closeSocialEmojiPicker(restoreFocus = false) {
   if (!socialEmojiPicker || socialEmojiPicker.hidden) return;
@@ -254,20 +260,32 @@ function closeSocialEmojiPicker(restoreFocus = false) {
 function renderSocialEmojiOptions() {
   const picker = socialEmojiPicker;
   const query = picker.querySelector("input").value.trim().toLocaleLowerCase();
-  const allowed = new Set(GhostSocialEmojis.reactions);
-  const entries = GhostSocialEmojis.groups.flatMap(group => group.items.map(([emoji, label]) => ({
-    emoji, label, group: group.name
-  }))).filter(item => socialEmojiPickerMode !== "reaction" || allowed.has(item.emoji));
-  const filtered = entries.filter(item => query
-    ? (item.label + " " + item.emoji + " " + item.group).toLocaleLowerCase().includes(query)
-    : socialEmojiPickerGroup === "Alle" || item.group === socialEmojiPickerGroup);
+  const normalize = value => value.normalize("NFKD").replace(/\p{M}|\uFE0F/gu, "").toLocaleLowerCase();
+  if (!socialEmojiEntries) socialEmojiEntries = GhostSocialEmojis.groups.flatMap(group =>
+    group.items.map(([emoji, label, keywords = ""]) => ({
+      emoji, label, group: group.name, search: normalize([emoji, label, keywords, group.name].join(" ")),
+      tone: emoji.match(/[🏻🏼🏽🏾🏿]/gu) || [],
+    })));
+  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  const exact = query ? socialEmojiEntries.filter(item =>
+    item.emoji.replace(/\uFE0F/g, "") === query.replace(/\uFE0F/g, "")) : [];
+  const filtered = (exact.length ? exact : socialEmojiEntries).filter(item => {
+    if (socialEmojiPickerGroup !== "Alle" && item.group !== socialEmojiPickerGroup) return false;
+    if (terms.length) return terms.every(term => item.search.includes(term));
+    if (socialEmojiPickerTone === "standard") return !item.tone.length || item.group === "Bausteine";
+    if (socialEmojiPickerTone === "all") return true;
+    return item.tone.includes(socialEmojiPickerTone);
+  });
   if (!query && socialEmojiPickerGroup === "Alle") {
     const rank = new Map(socialRecentEmojis.map((emoji, index) => [emoji, index]));
     filtered.sort((a, b) => (rank.get(a.emoji) ?? 100) - (rank.get(b.emoji) ?? 100));
   }
   picker.querySelector(".emoji-picker-grid").innerHTML = filtered.length
-    ? filtered.map(item => `<button type="button" class="emoji-option" data-emoji="${escapeHtml(item.emoji)}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}">${item.emoji}</button>`).join("")
+    ? filtered.slice(0, socialEmojiPickerLimit).map(item => `<button type="button" class="emoji-option" data-emoji="${escapeHtml(item.emoji)}" title="${escapeHtml(item.label)}" aria-label="${escapeHtml(item.label)}">${item.emoji}</button>`).join("")
     : '<p class="emoji-no-results">Kein Emoji gefunden.</p>';
+  const more = picker.querySelector(".emoji-picker-more");
+  more.hidden = filtered.length <= socialEmojiPickerLimit;
+  more.textContent = `Mehr anzeigen (${Math.min(socialEmojiPickerLimit, filtered.length)} / ${filtered.length})`;
   picker.querySelectorAll("[data-emoji-group]").forEach(button =>
     button.setAttribute("aria-pressed", String(button.dataset.emojiGroup === socialEmojiPickerGroup)));
 }
@@ -281,12 +299,29 @@ function ensureSocialEmojiPicker() {
   picker.setAttribute("aria-label", "Emoji auswählen");
   picker.innerHTML = `<div class="emoji-picker-title"><b>Emoji auswählen</b><button type="button" class="emoji-picker-close" aria-label="Emoji-Auswahl schließen">×</button></div>
     <input type="search" class="emoji-search" placeholder="Emoji suchen …" aria-label="Emoji suchen" autocomplete="off">
+    <label class="emoji-tone-label">Hauttöne <select class="emoji-tone-select" aria-label="Hauttöne auswählen">
+      <option value="standard">Ohne Varianten</option><option value="all">Alle Varianten</option>
+      <option value="🏻">Hell</option><option value="🏼">Mittelhell</option><option value="🏽">Mittel</option>
+      <option value="🏾">Mitteldunkel</option><option value="🏿">Dunkel</option></select></label>
     <div class="emoji-picker-groups">${["Alle", ...GhostSocialEmojis.groups.map(group => group.name)].map(name =>
       `<button type="button" data-emoji-group="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join("")}</div>
-    <div class="emoji-picker-grid"></div>`;
+    <div class="emoji-picker-grid"></div>
+    <button type="button" class="emoji-picker-more" hidden>Mehr anzeigen</button>`;
   document.body.appendChild(picker);
   socialEmojiPicker = picker;
-  picker.querySelector("input").addEventListener("input", renderSocialEmojiOptions);
+  picker.querySelector("input").addEventListener("input", () => {
+    socialEmojiPickerLimit = 160;
+    if (picker.querySelector("input").value.trim()) socialEmojiPickerGroup = "Alle";
+    renderSocialEmojiOptions();
+    picker.querySelector(".emoji-picker-grid").scrollTop = 0;
+  });
+  picker.querySelector(".emoji-tone-select").addEventListener("change", event => {
+    socialEmojiPickerTone = event.target.value;
+    socialEmojiPickerLimit = 160;
+    picker.querySelector("input").value = "";
+    renderSocialEmojiOptions();
+    picker.querySelector(".emoji-picker-grid").scrollTop = 0;
+  });
   picker.addEventListener("click", event => {
     const close = event.target.closest(".emoji-picker-close");
     const group = event.target.closest("[data-emoji-group]");
@@ -294,7 +329,14 @@ function ensureSocialEmojiPicker() {
     if (close) { closeSocialEmojiPicker(true); return; }
     if (group) {
       socialEmojiPickerGroup = group.dataset.emojiGroup;
+      socialEmojiPickerLimit = 160;
       picker.querySelector("input").value = "";
+      renderSocialEmojiOptions();
+      picker.querySelector(".emoji-picker-grid").scrollTop = 0;
+      return;
+    }
+    if (event.target.closest(".emoji-picker-more")) {
+      socialEmojiPickerLimit += 160;
       renderSocialEmojiOptions();
       return;
     }
@@ -359,6 +401,9 @@ function openSocialEmojiPicker(anchor, mode, message = "") {
   socialEmojiPickerMode = mode;
   socialEmojiPickerMessage = message;
   socialEmojiPickerGroup = "Alle";
+  socialEmojiPickerTone = "standard";
+  socialEmojiPickerLimit = 160;
+  picker.querySelector(".emoji-tone-select").value = socialEmojiPickerTone;
   const input = document.querySelector("#chat-message-input");
   socialEmojiSelection = input ? [input.selectionStart, input.selectionEnd] : null;
   picker.querySelector("input").value = "";

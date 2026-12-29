@@ -4,18 +4,28 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { groups, reactions } = require("./app/social-emojis");
 
-test("all reactions are available in the picker", () => {
-  const options = new Set(groups.flatMap(group => group.items.map(([emoji]) => emoji)));
+test("Unicode catalog includes complete sequences, flags and skin tones", () => {
+  assert.equal(reactions.length, 3953);
   assert.equal(new Set(reactions).size, reactions.length);
-  for (const emoji of reactions) assert.ok(options.has(emoji), emoji);
+  assert.equal(groups.length, 10);
+  for (const emoji of ["👩🏽‍💻", "🧑🏿‍🚀", "🇩🇪", "👨‍👩‍👧‍👦", "❤️‍🔥", "🫠", "👍"]) {
+    assert.ok(reactions.includes(emoji), emoji);
+  }
 });
 
-test("the reaction migration matches the desktop picker", () => {
-  const sql = fs.readFileSync(path.join(__dirname, "supabase/migrations/202612270007_more_chat_reactions.sql"), "utf8");
-  const lists = Array.from(sql.matchAll(/(?:check \(emoji in|p_emoji not in) \(([\s\S]*?)\)/g));
-  assert.equal(lists.length, 2);
-  for (const [, list] of lists) {
-    const values = Array.from(list.matchAll(/'([^']+)'/g), match => match[1]);
-    assert.deepEqual(values, reactions);
-  }
+test("database migration accepts exactly the desktop catalog", () => {
+  const sql = fs.readFileSync(path.join(__dirname, "supabase/migrations/202612270010_unicode_emoji_reactions.sql"), "utf8");
+  const array = sql.match(/select coalesce\(p_emoji = any \(array\[([\s\S]*?)\]::text\[\]\), false\)/)?.[1];
+  assert.ok(array);
+  const values = Array.from(array.matchAll(/'([^']+)'/g), match => match[1]);
+  assert.deepEqual(values, reactions);
+  assert.match(sql, /check \(public\.ghostcore_is_supported_emoji\(emoji\)\)/);
+  assert.match(sql, /if not public\.ghostcore_is_supported_emoji\(p_emoji\) then/);
+});
+
+test("previously supported reactions remain available", () => {
+  const sql = fs.readFileSync(path.join(__dirname, "supabase/migrations/202612270009_chat_media_reactions.sql"), "utf8");
+  const list = sql.match(/check \(emoji in \(([\s\S]*?)\)\)/)?.[1];
+  assert.ok(list);
+  for (const [, emoji] of list.matchAll(/'([^']+)'/g)) assert.ok(reactions.includes(emoji), emoji);
 });

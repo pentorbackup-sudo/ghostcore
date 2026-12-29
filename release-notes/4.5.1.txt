@@ -1,0 +1,6 @@
+Ghost Core 4.5.1
+
+- Neuer Einstellungsbereich Aussehen mit Akzentfarben und eigener Farbe.
+- Hintergrund mit schlichter Fläche, sanftem Licht oder Raster.
+- Kompakte oder großzügige Abstände und reduzierte Bewegung wählbar.
+- Live-Vorschau, lokale Speicherung und Zurücksetzen auf Standard.

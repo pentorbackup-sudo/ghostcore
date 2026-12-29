@@ -1,0 +1,7 @@
+Ghost Core 4.6.0
+
+- Überarbeitetes Freunde- und Nachrichtenlayout mit mehr Platz für Chats.
+- Chats und Nachrichten durchsuchen, ungelesene Chats filtern.
+- Nachrichten lokal merken, Text kopieren und als Zitat einfügen.
+- Entwürfe beim Wechsel zwischen Chats erhalten und zum Chatende springen.
+- Freunde nach Online-Status und laufendem Spiel filtern.

@@ -1,0 +1,5 @@
+Ghost Core 4.6.2
+
+- Chatbilder bleiben beim Schreiben und Reagieren im selben Bildelement.
+- Neue Nachrichten folgen nur dann automatisch, wenn der Verlauf bereits am Ende ist.
+- Bildansicht verwendet die zuletzt verfügbare Bildadresse.

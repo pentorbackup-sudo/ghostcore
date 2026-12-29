@@ -34,8 +34,8 @@ jobs:
             throw "Tag $tag stimmt nicht mit package.json-Version $packageVersion überein."
           }
 
-      - name: Build NSIS installer and updater metadata
-        run: npx electron-builder --config electron-builder.config.cjs --win nsis --publish never
+      - name: Build portable app, NSIS installer and updater metadata
+        run: npx electron-builder --config electron-builder.config.cjs --win portable nsis --publish never
 
       - name: Prepare release notes
         id: release_notes

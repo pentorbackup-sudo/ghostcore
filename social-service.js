@@ -6,7 +6,7 @@ const CONVERSATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab
 const USERNAME_PATTERN = /^[a-z0-9_][a-z0-9_.]{0,30}[a-z0-9_]$/;
 const PRESENCE_STATUSES = new Set(["online", "offline", "dnd"]);
 const CHAT_IMAGE_BUCKET = "ghostcore-chat-images";
-const CHAT_IMAGE_LIMIT = 5 * 1024 * 1024;
+const CHAT_IMAGE_LIMIT = 50 * 1024 * 1024;
 const { reactions: SOCIAL_REACTIONS } = require("./app/social-emojis");
 const REACTION_EMOJIS = new Set(SOCIAL_REACTIONS);
 
@@ -319,12 +319,12 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
     return rpc("social_list_conversations");
   }
 
-  async function listMessages(conversationId) {
+  async function listMessages(conversationId, markRead = false) {
     await requireSession();
     const messages = await rpc("social_list_messages", {
       p_conversation_id: requireConversationId(conversationId),
     });
-    await rpc("social_mark_conversation_read", { p_conversation_id: conversationId });
+    if (markRead === true) await rpc("social_mark_conversation_read", { p_conversation_id: conversationId });
     if (!Array.isArray(messages)) return [];
     const client = getClient();
     const orderedMessages = messages.reverse();
@@ -365,7 +365,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
     }
     const stats = await fs.promises.stat(filePath);
     if (!stats.isFile() || stats.size < 1 || stats.size > CHAT_IMAGE_LIMIT) {
-      throw new Error("Bilder müssen größer als 0 Byte und höchstens 5 MB groß sein.");
+      throw new Error("Bilder müssen größer als 0 Byte und höchstens 50 MB groß sein.");
     }
     const buffer = await fs.promises.readFile(filePath);
     return sendImageData(conversationId, buffer, path.basename(filePath));
@@ -374,7 +374,7 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
   async function sendImageData(conversationId, bytes, originalName) {
     const id = requireConversationId(conversationId);
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > CHAT_IMAGE_LIMIT) {
-      throw new Error("Bilder müssen größer als 0 Byte und höchstens 5 MB groß sein.");
+      throw new Error("Bilder müssen größer als 0 Byte und höchstens 50 MB groß sein.");
     }
     const buffer = Buffer.from(bytes);
     const imageTypes = [
@@ -455,7 +455,14 @@ function createSocialService({ getClient, getWindow, getGameLibrary, getDetected
       throw new Error("Ungültige Emoji-Reaktion.");
     }
     await requireSession();
-    return rpc("social_toggle_reaction", { p_message_id: messageId, p_emoji: emoji });
+    try {
+      return await rpc("social_toggle_reaction", { p_message_id: messageId, p_emoji: emoji });
+    } catch (error) {
+      if (/Emoji-Reaktion wird nicht unterstützt/i.test(error.message || "")) {
+        throw new Error("Diese Reaktion benötigt die Supabase-Migration 202612270009_chat_media_reactions.sql.");
+      }
+      throw error;
+    }
   }
 
   async function listFriendPresence() {

@@ -1689,8 +1689,8 @@ ipcMain.handle("social:create-conversation", (event, username) =>
 ipcMain.handle("social:list-conversations", event => socialServiceForEvent(event).listConversations());
 ipcMain.handle("social:watch-conversation", (event, conversationId) =>
   socialServiceForEvent(event).watchConversation(conversationId));
-ipcMain.handle("social:list-messages", (event, conversationId) =>
-  socialServiceForEvent(event).listMessages(conversationId));
+ipcMain.handle("social:list-messages", (event, conversationId, markRead) =>
+  socialServiceForEvent(event).listMessages(conversationId, markRead === true));
 ipcMain.handle("social:send-message", (event, conversationId, body) =>
   socialServiceForEvent(event).sendMessage(conversationId, body));
 ipcMain.handle("social:send-image", async (event, conversationId) => {
@@ -1705,6 +1705,19 @@ ipcMain.handle("social:send-image", async (event, conversationId) => {
 });
 ipcMain.handle("social:send-image-data", (event, conversationId, bytes, name) =>
   socialServiceForEvent(event).sendImageData(conversationId, bytes, name));
+ipcMain.handle("social:save-image", async (event, bytes, name) => {
+  socialServiceForEvent(event);
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 1 || bytes.byteLength > 50 * 1024 * 1024) {
+    throw new Error("Das Bild darf höchstens 50 MB groß sein.");
+  }
+  const fileName = path.win32.basename(path.basename(String(name || "chat-bild.png"))).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
+  const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+    title: "Chat-Bild speichern", defaultPath: fileName || "chat-bild.png",
+  });
+  if (result.canceled || !result.filePath) return false;
+  await fs.promises.writeFile(result.filePath, Buffer.from(bytes));
+  return true;
+});
 ipcMain.handle("social:current-game", event => socialServiceForEvent(event).getCurrentGame());
 ipcMain.handle("social:invite-game", (event, username) =>
   socialServiceForEvent(event).inviteToGame(username));
