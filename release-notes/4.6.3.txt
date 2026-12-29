@@ -1,0 +1,5 @@
+Ghost Core 4.6.3
+
+- Chatbilder bleiben beim Schreiben und Reagieren stabil.
+- Scrollposition und Bildansicht bleiben beim Aktualisieren erhalten.
+- Paket-Lockdatei für zuverlässige Release-Builds korrigiert.

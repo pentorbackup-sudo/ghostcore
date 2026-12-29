@@ -1450,12 +1450,12 @@
     <div class="sp-bar"><i id="sp-bar"></i></div>
     <div class="sp-row mono"><span id="sp-text">Ghost Core wird geöffnet …</span><b id="sp-pct">—</b></div>
   </div>
-  <div class="sp-foot mono">v4.6.2 · WINDOWS DESKTOP</div>
+  <div class="sp-foot mono">v4.6.3 · WINDOWS DESKTOP</div>
 </div>
 
 <div class="window" role="application" aria-label="Ghost Core">
   <div class="titlebar">
-    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.6.2</span></div>
+    <div class="brand"><div class="logo" aria-hidden="true"></div><b>GHOST</b> CORE <span class="mono">v4.6.3</span></div>
     <div class="win-btns">
       <button type="button" class="snd" id="snd-toggle" aria-label="Sound stummschalten" aria-pressed="false"><i data-lucide="volume-2"></i></button>
       <button type="button" id="win-min" aria-label="Minimieren"><i data-lucide="minus"></i></button>
@@ -2801,7 +2801,7 @@ async function initializeSocial(){
     await window.ghostSocial.start();
     socialState.profile=await window.ghostSocial.getProfile();
     socialState.status="ready";
-    window.GhostNotifications?.activate(socialState.profile?.username,"4.6.2");
+    window.GhostNotifications?.activate(socialState.profile?.username,"4.6.3");
     await refreshSocialData();
     if(!socialState.refreshTimer){
       socialState.refreshTimer=setInterval(()=>refreshSocialData(),45000);
